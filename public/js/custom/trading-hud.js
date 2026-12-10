@@ -90,6 +90,8 @@ export class TradingHud {
   constructor(view) {
     this.view = view;
     this.gen = 0;
+    this.symbol = null;
+    this.symbol = null;
     this.snapshot = null;
     this.events = [];
     this.markerApi = null;
@@ -145,6 +147,13 @@ export class TradingHud {
     this.hoveredMarker = null;
     this.closePopover();
     this.markerApi?.setMarkers([]);
+    if (this.symbol && this.symbol !== this.view.ticker) {
+      this.symbol = null;
+      this.snapshot = null;
+      this.events = [];
+      this.nextEarning = null;
+      this.el.hidden = true;
+    }
   }
 
   clear() {
@@ -179,6 +188,7 @@ export class TradingHud {
       tradingSettings.earningsEvents ? earningsRange(symbol, fromDay, toDay).catch(() => []) : Promise.resolve([]),
     ]);
     if (gen !== this.gen || symbol !== this.view.ticker) return;
+    this.symbol = symbol;
     this.snapshot = snap;
     this.events = events;
     this.renderHud();
@@ -205,7 +215,15 @@ export class TradingHud {
 
   liveLod() {
     const p = this.view.lastBar?.close ?? this.snapshot?.price;
-    const low = this.snapshot?.dayLow;
+    let low = this.snapshot?.dayLow;
+    if (this.view.lastBar && this.view.tf.sec <= DAY) {
+      const today = barDay(this.view.lastBar);
+      let chartLow = Infinity;
+      for (let i = this.view.bars.length - 1; i >= 0 && barDay(this.view.bars[i]) === today; i--) {
+        chartLow = Math.min(chartLow, this.view.bars[i].low);
+      }
+      if (Number.isFinite(chartLow)) low = Number.isFinite(low) ? Math.min(low, chartLow) : chartLow;
+    }
     if (!Number.isFinite(p) || !Number.isFinite(low) || low <= 0) return null;
     return Math.max(0, (p / Math.min(low, p) - 1) * 100);
   }

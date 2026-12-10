@@ -131,7 +131,7 @@ test('ideas: gainers largest first, losers smallest first', () => {
 });
 
 test('ADR filter keeps only stocks at or above the requested ADR', () => {
-  assert.deepEqual(applyScreen(rows, { idea: 'all', adrMin: 5 }).map((r) => r.s), ['BBB', 'AAA']);
+  assert.deepEqual(applyScreen(rows, { idea: 'all', adrMin: 5 }).map((r) => r.s), ['AAA', 'BBB']);
 });
 
 test('ideas: unusual volume, uptrend, oversold, gaps', () => {

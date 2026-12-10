@@ -795,7 +795,8 @@ async function tradingSnapshot(symbol) {
   const hit = tradingSnapshotCache.get(symbol);
   if (hit && Date.now() - hit.t < 60000) return hit.body;
 
-  let adrValue = adrCache.get(symbol)?.adr ?? null;
+  const adrHit = adrCache.get(symbol);
+  let adrValue = adrHit?.t > Date.now() - TECH_TTL ? adrHit.adr : null;
   const [quoteRes, dailyRes] = await Promise.allSettled([
     yahooQuoteBatch([symbol]),
     adrValue == null ? yahooChart(symbol, '1D', true, false, false) : Promise.resolve(null),
