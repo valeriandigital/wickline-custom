@@ -91,7 +91,6 @@ export class TradingHud {
     this.view = view;
     this.gen = 0;
     this.symbol = null;
-    this.symbol = null;
     this.snapshot = null;
     this.events = [];
     this.markerApi = null;
@@ -158,6 +157,7 @@ export class TradingHud {
 
   clear() {
     this.gen++;
+    this.symbol = null;
     this.snapshot = null;
     this.events = [];
     this.nextEarning = null;
