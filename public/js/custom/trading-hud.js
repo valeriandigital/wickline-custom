@@ -6,6 +6,7 @@ import { EarningsEvents } from './earnings-events.js';
 
 const DAY = 86400;
 const SNAPSHOT_TTL = 60000;
+const HUD_LIVE_MS = 500;
 const CACHE_LIMIT = 200;
 const snapshotCache = new Map();
 const earningsCache = new Map();
@@ -112,6 +113,7 @@ export class TradingHud {
     this.openEventId = null;
     this.mainSeries = null;
     this.lastHudHtml = '';
+    this.lastLiveRender = 0;
 
     this.el = document.createElement('div');
     this.el.className = 'trading-hud';
@@ -230,6 +232,9 @@ export class TradingHud {
 
   updateLive() {
     if (!tradingSettings.tradingHud || this.el.hidden) return;
+    const now = performance.now();
+    if (now - this.lastLiveRender < HUD_LIVE_MS) return;
+    this.lastLiveRender = now;
     this.renderHud();
   }
 
