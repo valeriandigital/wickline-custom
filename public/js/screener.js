@@ -221,18 +221,18 @@ export class Screener {
       for (let i = 0; i < targets.length; i += 40) {
         if (job !== this.adrJob || !this.isOpen || this.state.market !== 'us') break;
         const batch = targets.slice(i, i + 40).map((r) => r.s);
-        batch.forEach((s) => this.adrTried.add(s));
         try {
           const q = new URLSearchParams({ symbols: batch.join(',') });
           const r = await fetch(apiUrl(`api/trading/adr?${q}`));
           const j = await r.json();
           if (r.ok) {
+            batch.forEach((s) => this.adrTried.add(s));
             for (const [symbol, value] of Object.entries(j.values || {})) {
               const row = bySymbol.get(symbol);
               if (row) row.adr = Number.isFinite(value) ? value : null;
             }
           }
-        } catch { /* leave these unknown; the screener itself remains usable */ }
+        } catch { /* leave these unknown; a later refresh can retry */ }
         if (job !== this.adrJob) break;
         this.adrProgress.done = Math.min(targets.length, i + batch.length);
         this.render();
