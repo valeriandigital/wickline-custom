@@ -38,6 +38,7 @@ const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
 const SCRIPT_MIN_MS = 250;   // user scripts re-run at most ~4 times per second per chart
 const COMPARE_COLORS = ['#FF9800', '#E040FB', '#00BCD4', '#FFEB3B', '#4CAF50', '#F06292'];
+const formatDollarVolume = (v) => `$${formatVolume(v)}`;
 
 export const CHART_TYPES = ['candles', 'hollow', 'heikin', 'bars', 'line', 'linemarkers', 'stepline', 'area', 'baseline', 'columns']
   .map((id) => [id, t(`chart.type.${id}`)]);
@@ -510,6 +511,7 @@ export class ChartView {
   formatPrice(v) { return this.meta.compact ? formatVolume(v) : formatNumber(v, this.meta.precision ?? 2); }
 
   indicatorFormat(def) {
+    if (def.format === 'dollarVolume') return { type: 'custom', formatter: formatDollarVolume, minMove: 1 };
     if (def.format === 'volume') return { type: 'custom', formatter: formatVolume, minMove: 1 };
     if (def.precision != null) return priceFormatOf(def.precision);
     return this.priceFormat();
@@ -517,6 +519,7 @@ export class ChartView {
 
   formatIndicator(def, v) {
     if (!Number.isFinite(v)) return '—';
+    if (def.format === 'dollarVolume') return formatDollarVolume(v);
     if (def.format === 'volume') return formatVolume(v);
     if (def.precision != null) return formatNumber(v, def.precision);
     if (this.meta.compact) return formatVolume(v); // in the chart's own units (an EMA of TOTAL: 742.46B)

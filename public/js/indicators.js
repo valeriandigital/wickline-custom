@@ -1597,6 +1597,22 @@ export const INDICATORS = {
     }],
     calc: (bars) => ({ vol: bars.map((b) => b.volume) }),
   },
+  dollarvolume: {
+    name: t('ind.dollarvolume.name'), short: 'Dollar Vol', description: t('ind.dollarvolume.desc'), category: 'Volume', overlay: false, format: 'dollarVolume',
+    params: [
+      { key: 'kind', label: t('ind.p.maType'), def: 'SMA', type: 'select', options: ['SMA', 'EMA'] },
+      P('length', t('ind.p.length'), 20),
+    ],
+    plots: [
+      { key: 'dollarVolume', title: 'Dollar Volume', type: 'histogram', color: '#4FA3F7' },
+      { key: 'ma', title: 'MA', color: '#FF9800', width: 2 },
+    ],
+    calc: (bars, p) => {
+      const dollarVolume = bars.map((b) => (isNum(b.close) && isNum(b.volume) ? b.close * b.volume : NaN));
+      const average = (p.kind === 'EMA' ? ema : sma)(dollarVolume, p.length);
+      return { dollarVolume, ma: average };
+    },
+  },
   obv: {
     name: t('ind.obv.name'), short: 'OBV', description: t('ind.obv.desc'), category: 'Volume', overlay: false, format: 'volume',
     params: [],

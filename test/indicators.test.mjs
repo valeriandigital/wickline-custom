@@ -80,6 +80,25 @@ test('heikin ashi keeps the bar count', () => {
   assert.equal(heikinAshi(bars).length, bars.length);
 });
 
+test('Dollar Volume is close × volume and supports SMA or EMA smoothing', () => {
+  const b = [
+    bar(0, 10, 11, 9, 10, 2),
+    bar(60, 20, 21, 19, 20, 3),
+    bar(120, 30, 31, 29, 30, 4),
+  ];
+  const simple = INDICATORS.dollarvolume.calc(b, { kind: 'SMA', length: 2 });
+  assert.deepEqual(simple.dollarVolume, [20, 60, 120]);
+  assert.ok(Number.isNaN(simple.ma[0]));
+  assert.deepEqual(simple.ma.slice(1), [40, 90]);
+
+  const exponential = INDICATORS.dollarvolume.calc(b, { kind: 'EMA', length: 2 });
+  assert.ok(Number.isNaN(exponential.ma[0]));
+  near(exponential.ma[1], 40, 1e-12);
+  near(exponential.ma[2], 280 / 3, 1e-12);
+  assert.equal(INDICATORS.dollarvolume.overlay, false);
+  assert.equal(INDICATORS.dollarvolume.format, 'dollarVolume');
+});
+
 // --- the whole registry ---------------------------------------------------------------
 
 const run = (type, data) => {
@@ -94,8 +113,8 @@ const checkShape = (type, out, n) => {
   }
 };
 
-test(`there are 100 built-in indicators, each well formed (${Object.keys(INDICATORS).length})`, () => {
-  assert.equal(Object.keys(INDICATORS).length, 100);
+test(`there are 101 built-in indicators, each well formed (${Object.keys(INDICATORS).length})`, () => {
+  assert.equal(Object.keys(INDICATORS).length, 101);
   for (const [type, def] of Object.entries(INDICATORS)) {
     assert.ok(def.name && def.short && def.description, `${type} needs name, short and description`);
     assert.ok(CATEGORIES.includes(def.category), `${type} has unknown category ${def.category}`);
