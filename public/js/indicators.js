@@ -1604,7 +1604,10 @@ export const INDICATORS = {
       P('length', t('ind.p.length'), 20),
     ],
     plots: [
-      { key: 'dollarVolume', title: 'Dollar Volume', type: 'histogram', color: '#4FA3F7' },
+      {
+        key: 'dollarVolume', title: 'Dollar Volume', type: 'histogram',
+        colorFn: (i, out, bars) => (bars[i].close >= bars[i].open ? UP : DOWN),
+      },
       { key: 'ma', title: 'MA', color: '#FF9800', width: 2 },
     ],
     calc: (bars, p) => {

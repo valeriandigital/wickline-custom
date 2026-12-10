@@ -97,6 +97,10 @@ test('Dollar Volume is close × volume and supports SMA or EMA smoothing', () =>
   near(exponential.ma[2], 280 / 3, 1e-12);
   assert.equal(INDICATORS.dollarvolume.overlay, false);
   assert.equal(INDICATORS.dollarvolume.format, 'dollarVolume');
+  const histogram = INDICATORS.dollarvolume.plots.find((p) => p.key === 'dollarVolume');
+  assert.equal(histogram.color, undefined);
+  assert.equal(histogram.colorFn(0, simple, [bar(0, 10, 11, 9, 10, 2)]), I.UP);
+  assert.equal(histogram.colorFn(0, simple, [bar(0, 10, 11, 9, 9, 2)]), I.DOWN);
 });
 
 // --- the whole registry ---------------------------------------------------------------
