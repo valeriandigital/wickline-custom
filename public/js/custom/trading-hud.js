@@ -290,10 +290,13 @@ export class TradingHud {
     const reaction = event.reactionDate && event.reactionDate !== event.date
       ? new Date(`${event.reactionDate}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) : null;
     const surpriseClass = event.surprise > 0 ? 'up' : event.surprise < 0 ? 'down' : '';
-    const recent = dayNumber(event.date) >= Math.floor(Date.now() / 86400000) - 7;
+    const today = Math.floor(Date.now() / 86400000);
+    const eventDay = dayNumber(event.date);
+    const reported = event.act != null || event.surprise != null || eventDay < today;
+    const recent = reported && eventDay >= today - 7 && eventDay <= today;
     this.pop.innerHTML = `
       <div class="earnings-pop-title"><b>Earnings</b><span class="earnings-pop-time">${esc(whenLabel(event.when))}</span></div>
-      <div class="earnings-pop-row"><span>Reported</span><b>${esc(report)} · ${esc(whenLong(event.when))}</b></div>
+      <div class="earnings-pop-row"><span>${reported ? 'Reported' : 'Scheduled'}</span><b>${esc(report)} · ${esc(whenLong(event.when))}</b></div>
       ${reaction ? `<div class="earnings-pop-row"><span>Reaction bar</span><b>${esc(reaction)}</b></div>` : ''}
       <div class="earnings-pop-row"><span>EPS</span><b>${event.act ?? '—'}</b></div>
       <div class="earnings-pop-row"><span>Estimate</span><b>${event.est ?? '—'}</b></div>
