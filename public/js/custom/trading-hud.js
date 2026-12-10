@@ -313,6 +313,8 @@ export class TradingHud {
         : new Date(`${this.nextEarning.date}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
       const estimated = this.nextEarning.estimated ? ' est.' : '';
       parts.push(`<button type="button" data-earnings>Earnings ${esc(date)} · ${whenLabel(this.nextEarning.when)}${estimated}</button>`);
+    } else if (tradingSettings.earningsEvents) {
+      parts.push('<span>Earnings <b>—</b></span>');
     }
     const html = parts.join('');
     if (html !== this.lastHudHtml) {
