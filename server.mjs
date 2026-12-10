@@ -791,29 +791,41 @@ function refreshAdr(market, symbols) {
 
 const tradingSnapshotCache = new Map();
 
+async function symbolAdr(symbol) {
+  for (const host of YAHOO_HOSTS) {
+    try {
+      const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(symbol)}&range=3mo&interval=1d`, {
+        headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
+      });
+      if (!r.ok) continue;
+      const x = (await r.json()).spark?.result?.find((row) => row.symbol === symbol);
+      const q = x?.response?.[0]?.indicators?.quote?.[0] || {};
+      return adr(q.high || [], q.low || []);
+    } catch { /* try the other host */ }
+  }
+  return null;
+}
+
 async function tradingSnapshot(symbol) {
   const hit = tradingSnapshotCache.get(symbol);
   if (hit && Date.now() - hit.t < 60000) return hit.body;
 
   const adrHit = adrCache.get(symbol);
   let adrValue = adrHit?.t > Date.now() - TECH_TTL ? adrHit.adr : null;
-  const [quoteRes, dailyRes] = await Promise.allSettled([
+  const [quoteRes, adrRes] = await Promise.allSettled([
     yahooQuoteBatch([symbol]),
-    adrValue == null ? yahooChart(symbol, '1D', true, false, false) : Promise.resolve(null),
+    adrValue == null ? symbolAdr(symbol) : Promise.resolve(adrValue),
   ]);
   const q = quoteRes.status === 'fulfilled' ? quoteRes.value[0] || {} : {};
-  const daily = dailyRes.status === 'fulfilled' ? dailyRes.value : null;
-  const bars = daily?.bars || [];
-  if (adrValue == null && bars.length) {
-    adrValue = adr(bars.map((b) => b.high), bars.map((b) => b.low));
+  if (adrValue == null && adrRes.status === 'fulfilled') {
+    adrValue = adrRes.value;
     adrCache.set(symbol, { t: Date.now(), adr: adrValue });
   }
-  const last = bars.at(-1);
   const body = {
     symbol,
     adr: adrValue,
-    price: Number.isFinite(q.regularMarketPrice) ? q.regularMarketPrice : daily?.meta?.price ?? last?.close ?? null,
-    dayLow: Number.isFinite(q.regularMarketDayLow) ? q.regularMarketDayLow : last?.low ?? null,
+    price: Number.isFinite(q.regularMarketPrice) ? q.regularMarketPrice : null,
+    dayLow: Number.isFinite(q.regularMarketDayLow) ? q.regularMarketDayLow : null,
     marketCap: Number.isFinite(q.marketCap) ? q.marketCap : null,
   };
   if (!Number.isFinite(body.price) && !Number.isFinite(body.adr) && !Number.isFinite(body.marketCap) && hit) return hit.body;
