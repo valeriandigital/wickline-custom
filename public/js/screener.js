@@ -173,6 +173,9 @@ export class Screener {
     this.el.hidden = true;
     document.body.classList.remove('screener-open');
     clearTimeout(this.timer);
+    this.adrJob++;
+    this.adrLoading = false;
+    this.adrProgress = null;
     window.dispatchEvent(new Event('resize'));
   }
 
@@ -226,9 +229,9 @@ export class Screener {
     this.adrProgress = { done: 0, total: targets.length };
     const bySymbol = new Map(d.rows.map((r) => [r.s, r]));
     try {
-      for (let i = 0; i < targets.length; i += 40) {
+      for (let i = 0; i < targets.length; i += 16) {
         if (job !== this.adrJob || !this.isOpen || this.state.market !== 'us') break;
-        const batch = targets.slice(i, i + 40).map((r) => r.s);
+        const batch = targets.slice(i, i + 16).map((r) => r.s);
         try {
           const q = new URLSearchParams({ symbols: batch.join(',') });
           const r = await fetch(apiUrl(`api/trading/adr?${q}`));

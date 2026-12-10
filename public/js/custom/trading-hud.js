@@ -6,6 +6,7 @@ import { EarningsEvents } from './earnings-events.js';
 
 const DAY = 86400;
 const SNAPSHOT_TTL = 60000;
+const CACHE_LIMIT = 200;
 const snapshotCache = new Map();
 const earningsCache = new Map();
 
@@ -13,6 +14,12 @@ const dayNumber = (date) => Math.floor(Date.parse(`${date}T00:00:00Z`) / 8640000
 const isoDay = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
 const barDay = (bar) => Math.floor(bar.time / DAY);
 const pct = (v) => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : '—';
+
+function cachePut(map, key, value) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  if (map.size > CACHE_LIMIT) map.delete(map.keys().next().value);
+}
 
 function cap(v) {
   if (!Number.isFinite(v)) return '—';
@@ -25,7 +32,8 @@ function cap(v) {
 function dateInZone(date, zone) {
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+      timeZone: zone || 'UTC', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit',
     }).formatToParts(date);
     const get = (type) => parts.find((p) => p.type === type)?.value;
     return `${get('year')}-${get('month')}-${get('day')}`;
@@ -34,8 +42,26 @@ function dateInZone(date, zone) {
   }
 }
 
-const whenLabel = (when) => when === 'bmo' ? 'BMO' : when === 'amc' ? 'AMC' : 'TBC';
-const whenLong = (when) => when === 'bmo' ? 'Before market open' : when === 'amc' ? 'After market close' : 'Time not confirmed';
+function eventAt(t, zone) {
+  if (!Number.isFinite(t)) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone || 'UTC', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).formatToParts(new Date(t * 1000));
+    const get = (type) => parts.find((p) => p.type === type)?.value;
+    const mins = Number(get('hour')) * 60 + Number(get('minute'));
+    const when = mins >= 4 * 60 && mins <= 9 * 60 + 30 ? 'bmo'
+      : mins >= 16 * 60 ? 'amc' : 'tbd';
+    return { date: `${get('year')}-${get('month')}-${get('day')}`, when };
+  } catch {
+    return { date: new Date(t * 1000).toISOString().slice(0, 10), when: 'tbd' };
+  }
+}
+
+const whenLabel = (when) => when === 'bmo' ? 'BMO' : when === 'amc' ? 'AMC' : 'TBD';
+const whenLong = (when) => when === 'bmo' ? 'Before market open'
+  : when === 'amc' ? 'After market close' : 'Time not supplied by Yahoo';
 
 async function snapshot(symbol) {
   const hit = snapshotCache.get(symbol);
@@ -43,7 +69,7 @@ async function snapshot(symbol) {
   const r = await fetch(apiUrl(`api/trading/snapshot?symbol=${encodeURIComponent(symbol)}`));
   const data = await r.json();
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-  snapshotCache.set(symbol, { t: Date.now(), data });
+  cachePut(snapshotCache, symbol, { t: Date.now(), data });
   return data;
 }
 
@@ -67,7 +93,7 @@ async function earningsRange(symbol, fromDay, toDay) {
     for (const e of data.events || []) map.set(`${e.date}|${e.when || ''}|${e.act ?? ''}|${e.est ?? ''}`, e);
     hit = { from: Math.min(hit.from, a), to: Math.max(hit.to, b), events: [...map.values()].sort((x, y) => x.t - y.t) };
   }
-  earningsCache.set(symbol, hit);
+  cachePut(earningsCache, symbol, hit);
   return hit.events.filter((e) => {
     const d = dayNumber(e.date);
     return d >= fromDay && d <= toDay;
@@ -84,6 +110,8 @@ export class TradingHud {
     this.earnings = new EarningsEvents(view);
     this.hoveredMarker = null;
     this.openEventId = null;
+    this.mainSeries = null;
+    this.lastHudHtml = '';
 
     this.el = document.createElement('div');
     this.el.className = 'trading-hud';
@@ -141,6 +169,7 @@ export class TradingHud {
       this.snapshot = null;
       this.events = [];
       this.nextEarning = null;
+      this.lastHudHtml = '';
       this.el.hidden = true;
     }
   }
@@ -151,6 +180,7 @@ export class TradingHud {
     this.snapshot = null;
     this.events = [];
     this.nextEarning = null;
+    this.lastHudHtml = '';
     this.earnings.setEvents([]);
     this.el.hidden = true;
     this.closePopover();
@@ -169,8 +199,9 @@ export class TradingHud {
     const symbol = this.view.ticker;
     const first = this.view.bars[0], last = this.view.lastBar;
     if (!first || !last) return;
-    const fromDay = Math.max(barDay(first), Math.floor(Date.now() / 86400000) - 20 * 366);
-    const toDay = Math.floor(Date.now() / 86400000) + 35;
+    const today = Math.floor(Date.now() / 86400000);
+    const fromDay = Math.max(barDay(first), today - 20 * 366);
+    const toDay = today + 120;
 
     const [snap, events] = await Promise.all([
       tradingSettings.tradingHud ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
@@ -188,9 +219,9 @@ export class TradingHud {
     if (!this.eligible() || !tradingSettings.earningsEvents || !this.view.bars.length) return;
     const gen = this.gen;
     const symbol = this.view.ticker;
-    const fromDay = Math.max(barDay(this.view.bars[0]), Math.floor(Date.now() / 86400000) - 20 * 366);
-    const toDay = Math.floor(Date.now() / 86400000) + 35;
-    const events = await earningsRange(symbol, fromDay, toDay).catch(() => null);
+    const today = Math.floor(Date.now() / 86400000);
+    const fromDay = Math.max(barDay(this.view.bars[0]), today - 20 * 366);
+    const events = await earningsRange(symbol, fromDay, today + 120).catch(() => null);
     if (!events || gen !== this.gen || symbol !== this.view.ticker) return;
     this.events = events;
     this.renderHud();
@@ -198,7 +229,7 @@ export class TradingHud {
   }
 
   updateLive() {
-    if (!this.snapshot || !tradingSettings.tradingHud || this.el.hidden) return;
+    if (!tradingSettings.tradingHud || this.el.hidden) return;
     this.renderHud();
   }
 
@@ -217,14 +248,41 @@ export class TradingHud {
     return Math.max(0, (p / Math.min(low, p) - 1) * 100);
   }
 
+  snapshotEarning() {
+    const raw = this.snapshot?.earnings;
+    const at = eventAt(raw?.t, this.view.meta?.exchangeTz);
+    if (!at) return null;
+    return {
+      t: raw.t, date: at.date, s: this.view.ticker, n: '', when: at.when,
+      est: null, act: null, surprise: null,
+      // Unknown is treated conservatively as an estimate; only Yahoo's explicit false removes the label.
+      estimated: raw.estimated !== false,
+    };
+  }
+
   upcoming() {
     if (!tradingSettings.earningsEvents) return null;
     const today = dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
-    return this.events.find((e) => dayNumber(e.date) >= today) || null;
+    const calendar = this.events.find((e) => dayNumber(e.date) >= today) || null;
+    const quote = this.snapshotEarning();
+    if (calendar && quote && calendar.date === quote.date) {
+      return {
+        ...calendar,
+        when: calendar.when && calendar.when !== 'tbd' ? calendar.when : quote.when,
+        estimated: quote.estimated,
+      };
+    }
+    return [calendar, quote]
+      .filter((e) => e && dayNumber(e.date) >= today)
+      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))[0] || null;
   }
 
   renderHud() {
-    if (!tradingSettings.tradingHud || !this.eligible()) { this.el.hidden = true; return; }
+    if (!tradingSettings.tradingHud || !this.eligible()) {
+      this.el.hidden = true;
+      this.lastHudHtml = '';
+      return;
+    }
     this.el.hidden = false;
     const s = this.snapshot || {};
     const adrText = Number.isFinite(s.adr) ? `${s.adr.toFixed(1)}%` : '—';
@@ -238,11 +296,16 @@ export class TradingHud {
     if (this.nextEarning) {
       const today = dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
       const d = dayNumber(this.nextEarning.date), delta = d - today;
-      const when = delta === 0 ? 'today' : delta === 1 ? 'tomorrow'
+      const date = delta === 0 ? 'today' : delta === 1 ? 'tomorrow'
         : new Date(`${this.nextEarning.date}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-      parts.push(`<button type="button" data-earnings>Earnings ${esc(when)} · ${whenLabel(this.nextEarning.when)}</button>`);
+      const estimated = this.nextEarning.estimated ? ' est.' : '';
+      parts.push(`<button type="button" data-earnings>Earnings ${esc(date)} · ${whenLabel(this.nextEarning.when)}${estimated}</button>`);
     }
-    this.el.innerHTML = parts.join('');
+    const html = parts.join('');
+    if (html !== this.lastHudHtml) {
+      this.el.innerHTML = html;
+      this.lastHudHtml = html;
+    }
   }
 
   applyMarkers() {
@@ -269,6 +332,7 @@ export class TradingHud {
     this.pop.innerHTML = `
       <div class="earnings-pop-title"><b>Earnings</b><span><span class="earnings-pop-time">${esc(whenLabel(event.when))}</span><button type="button" class="earnings-pop-close" data-earnings-close aria-label="Close">×</button></span></div>
       <div class="earnings-pop-row"><span>${reported ? 'Reported' : 'Scheduled'}</span><b>${esc(report)} · ${esc(whenLong(event.when))}</b></div>
+      ${event.estimated ? '<div class="earnings-pop-row"><span>Status</span><b>Yahoo estimate</b></div>' : ''}
       ${reaction ? `<div class="earnings-pop-row"><span>Reaction bar</span><b>${esc(reaction)}</b></div>` : ''}
       <div class="earnings-pop-row"><span>EPS</span><b>${event.act ?? '—'}</b></div>
       <div class="earnings-pop-row"><span>Estimate</span><b>${event.est ?? '—'}</b></div>

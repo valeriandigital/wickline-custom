@@ -1,4 +1,7 @@
+import { UP, DOWN } from '../indicators.js';
+
 const DAY = 86400;
+const NEUTRAL = '#787B86';
 const dayOf = (bar) => Math.floor(bar.time / DAY);
 const dayNumber = (date) => Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
 const isoDay = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
@@ -20,8 +23,10 @@ export class EarningsEvents {
     this.view = view;
     this.enabled = true;
     this.events = [];
+    this.items = [];
     this.byId = new Map();
     this.hits = [];
+    this.barsKey = '';
     this.chart = null;
     this.request = null;
     this._views = [{ zOrder: () => 'top', renderer: () => ({ draw: (target) => this.draw(target) }) }];
@@ -41,7 +46,7 @@ export class EarningsEvents {
   updateAllViews() {}
   paneViews() { return this._views; }
 
-  id(event) { return `earnings:${event.date}:${event.when || 'tbc'}`; }
+  id(event) { return `earnings:${event.date}:${event.when || 'tbd'}`; }
   event(id) { return this.byId.get(id) || null; }
 
   setEnabled(on) {
@@ -51,9 +56,30 @@ export class EarningsEvents {
 
   setEvents(events) {
     this.events = Array.isArray(events) ? events : [];
-    this.byId.clear();
-    for (const event of this.events) this.byId.set(this.id(event), event);
+    this.barsKey = '';
+    this.rebuild();
     this.request?.();
+  }
+
+  currentBarsKey() {
+    const b = this.view.bars;
+    return b.length ? `${b.length}|${b[0].time}|${b[b.length - 1].time}` : '0';
+  }
+
+  rebuild() {
+    const bars = this.view.bars;
+    this.items = [];
+    this.byId.clear();
+    this.barsKey = this.currentBarsKey();
+    if (!bars.length) return;
+    for (const event of this.events) {
+      const i = reactionIndex(bars, event);
+      if (i < 0) continue; // future event: the HUD shows it until a real reaction bar exists
+      const id = this.id(event);
+      const item = { i, id, event: { ...event, reactionDate: isoDay(dayOf(bars[i])) } };
+      this.items.push(item);
+      this.byId.set(id, item.event);
+    }
   }
 
   hitTest(x, y) {
@@ -61,7 +87,7 @@ export class EarningsEvents {
     let best = null;
     for (const hit of this.hits) {
       const d = Math.hypot(x - hit.x, y - hit.y);
-      if (d <= 10 && (!best || d < best.distance)) best = { hit, distance: d };
+      if (d <= 11 && (!best || d < best.distance)) best = { hit, distance: d };
     }
     return best ? {
       zOrder: 'top', externalId: best.hit.id, cursorStyle: 'pointer',
@@ -71,49 +97,36 @@ export class EarningsEvents {
 
   draw(target) {
     this.hits = [];
-    const bars = this.view.bars;
-    if (!this.enabled || !this.chart || !bars.length || !this.events.length) return;
+    if (!this.enabled || !this.chart || !this.events.length) return;
+    if (this.barsKey !== this.currentBarsKey()) this.rebuild();
+    if (!this.items.length) return;
 
     const ts = this.chart.timeScale();
     const range = ts.getVisibleLogicalRange();
     if (!range) return;
-
-    const style = getComputedStyle(document.documentElement);
-    const up = style.getPropertyValue('--up').trim() || '#26a69a';
-    const down = style.getPropertyValue('--down').trim() || '#ef5350';
-    const neutral = style.getPropertyValue('--muted').trim() || '#8a8f98';
-    const bg = style.getPropertyValue('--chart-bg').trim() || style.getPropertyValue('--bg').trim() || '#111';
-    const items = [];
-
-    for (const event of this.events) {
-      const i = reactionIndex(bars, event);
-      if (i < 0 || i < range.from - 1 || i > range.to + 1) continue;
-      const x = ts.logicalToCoordinate(i);
-      if (x == null) continue;
-      const color = event.surprise > 0 ? up : event.surprise < 0 ? down : neutral;
-      const reactionDate = isoDay(dayOf(bars[i]));
-      items.push({ x, color, id: this.id(event), event: { ...event, reactionDate } });
+    const visible = [];
+    for (const item of this.items) {
+      if (item.i < range.from - 1 || item.i > range.to + 1) continue;
+      const x = ts.logicalToCoordinate(item.i);
+      if (x != null) visible.push({ ...item, x });
     }
-    if (!items.length) return;
+    if (!visible.length) return;
 
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-      const y = mediaSize.height - 14;
-      ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif';
+      const y = mediaSize.height - 13;
+      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      for (const item of items) {
+      for (const item of visible) {
         const x = Math.round(item.x);
+        const color = item.event.surprise > 0 ? UP : item.event.surprise < 0 ? DOWN : NEUTRAL;
         ctx.beginPath();
-        ctx.arc(x, y, 7, 0, Math.PI * 2);
-        ctx.fillStyle = bg;
+        ctx.arc(x, y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = color;
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = item.color;
-        ctx.stroke();
-        ctx.fillStyle = item.color;
+        ctx.fillStyle = '#fff';
         ctx.fillText('E', x, y + 0.5);
         this.hits.push({ x, y, id: item.id });
-        this.byId.set(item.id, item.event);
       }
     });
   }

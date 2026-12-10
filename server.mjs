@@ -689,7 +689,8 @@ const QUOTE_FIELDS = [
   'shortName', 'regularMarketPrice', 'regularMarketChangePercent', 'regularMarketVolume', 'regularMarketOpen', 'regularMarketDayLow',
   'regularMarketPreviousClose', 'averageDailyVolume10Day', 'averageDailyVolume3Month', 'marketCap', 'fiftyDayAverage',
   'twoHundredDayAverage', 'fiftyTwoWeekHigh', 'fiftyTwoWeekLow', 'fiftyTwoWeekChangePercent', 'trailingPE',
-  'earningsTimestamp', 'earningsTimestampStart', 'averageAnalystRating', 'preMarketChangePercent', 'postMarketChangePercent', 'marketState',
+  'earningsTimestamp', 'earningsTimestampStart', 'earningsTimestampEnd', 'isEarningsDateEstimate',
+  'averageAnalystRating', 'preMarketChangePercent', 'postMarketChangePercent', 'marketState',
 ].join(',');
 
 // Yahoo's quote endpoint needs a session cookie and a "crumb" token, fetched the way a browser does.
@@ -742,6 +743,7 @@ async function screenerQuotes(market, symbols) {
 const techCache = new Map(); // symbol -> { t, tech }
 const techJobs = new Map(); // market -> its running job (each market's metrics fill in on their own)
 const adrCache = new Map(); // symbol -> { t, adr }; true ADR20 from daily OHLC, loaded only when needed
+const adrPending = new Map(); // dedupe a chart HUD request and screener request for the same symbol
 function refreshTechnicals(market, symbols) {
   if (techJobs.has(market)) return;
   const stale = symbols.filter((sym) => !(techCache.get(sym)?.t > Date.now() - TECH_TTL));
@@ -768,22 +770,36 @@ const tradingSnapshotCache = new Map();
 async function symbolAdr(symbol) {
   const hit = adrCache.get(symbol);
   if (hit?.t > Date.now() - TECH_TTL) return hit.adr;
-  try {
-    const q = new URLSearchParams({ range: '3mo', interval: '1d', includePrePost: 'false' });
-    const json = await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${q}`, TECH_TTL);
-    const quote = json?.chart?.result?.[0]?.indicators?.quote?.[0] || {};
-    const value = adr(quote.high || [], quote.low || []);
-    adrCache.set(symbol, { t: Date.now(), adr: value });
-    return value;
-  } catch {
-    return null;
-  }
+  if (adrPending.has(symbol)) return adrPending.get(symbol);
+
+  const job = (async () => {
+    for (const host of YAHOO_HOSTS) {
+      try {
+        const q = new URLSearchParams({ range: '3mo', interval: '1d', includePrePost: 'false' });
+        const r = await fetch(`https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?${q}`, {
+          headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000),
+        });
+        if (!r.ok) continue;
+        const json = await r.json();
+        const quote = json?.chart?.result?.[0]?.indicators?.quote?.[0];
+        if (!quote) continue;
+        const value = adr(quote.high || [], quote.low || []);
+        adrCache.set(symbol, { t: Date.now(), adr: value });
+        return value;
+      } catch { /* try the other Yahoo host */ }
+    }
+    return hit?.adr ?? null;
+  })().finally(() => adrPending.delete(symbol));
+
+  adrPending.set(symbol, job);
+  return job;
 }
 
 async function tradingAdr(symbols) {
   const unique = [...new Set(symbols)].slice(0, 50);
   const values = {};
-  await mapLimit(unique, 4, async (symbol) => { values[symbol] = await symbolAdr(symbol); });
+  // Background screener work deliberately stays below chart/HUD priority.
+  await mapLimit(unique, 2, async (symbol) => { values[symbol] = await symbolAdr(symbol); });
   return { values };
 }
 
@@ -801,15 +817,24 @@ async function tradingSnapshot(symbol) {
     adrValue = adrRes.value;
     adrCache.set(symbol, { t: Date.now(), adr: adrValue });
   }
+  const earningsT = Number.isFinite(q.earningsTimestamp) ? q.earningsTimestamp
+    : Number.isFinite(q.earningsTimestampStart) ? q.earningsTimestampStart : null;
   const body = {
     symbol,
     adr: adrValue,
     price: Number.isFinite(q.regularMarketPrice) ? q.regularMarketPrice : null,
     dayLow: Number.isFinite(q.regularMarketDayLow) ? q.regularMarketDayLow : null,
     marketCap: Number.isFinite(q.marketCap) ? q.marketCap : null,
+    earnings: earningsT == null ? null : {
+      t: earningsT,
+      start: Number.isFinite(q.earningsTimestampStart) ? q.earningsTimestampStart : null,
+      end: Number.isFinite(q.earningsTimestampEnd) ? q.earningsTimestampEnd : null,
+      estimated: typeof q.isEarningsDateEstimate === 'boolean' ? q.isEarningsDateEstimate : null,
+    },
   };
   if (!Number.isFinite(body.price) && !Number.isFinite(body.adr) && !Number.isFinite(body.marketCap) && hit) return hit.body;
   tradingSnapshotCache.set(symbol, { t: Date.now(), body });
+  if (tradingSnapshotCache.size > 500) tradingSnapshotCache.delete(tradingSnapshotCache.keys().next().value);
   return body;
 }
 

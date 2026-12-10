@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   decode, parseFeed, shortName, buildNameIndex, findTickers, tokens, sameStory, keywordWeight, hotScore, buildStories, rankStories, HOT_MIN,
 } from '../lib/news.mjs';
-import { nyTime, parseFomc, econTier, eventName, shapeEcon, shapeEarnings } from '../lib/calendar.mjs';
+import { nyTime, parseFomc, econTier, eventName, shapeEcon, shapeEarning, shapeEarnings } from '../lib/calendar.mjs';
 import {
   companyKey, usCountries, isForeign, toUsd, quoteCapUsd, shapeIntlEarnings, shapeListings, mergeMarkets,
 } from '../lib/markets.mjs';
@@ -181,6 +181,15 @@ test('shapeEcon: countries, and releases whose day isn\'t set yet', () => {
   assert.deepEqual(out.map((e) => `${e.c} ${e.name}${e.tbc ? ' TBC' : ''}`), ['GB CPI YoY', 'CN FDI (YTD) TBC', 'IN FX Reserves, USD', 'IN FX Reserves, USD']);
   assert.equal(out[1].t, Date.UTC(2026, 10, 19) / 1000); // shown on the first day from today
   assert.equal(out[0].tier, 3);
+});
+
+test('shapeEarning preserves Yahoo time-not-supplied state', () => {
+  const e = shapeEarning({
+    ticker: 'META', companyshortname: 'Meta Platforms',
+    startdatetime: '2027-01-27T21:00:00.000Z', startdatetimetype: 'TNS', intradaymarketcap: 1.6e12,
+  });
+  assert.equal(e.when, 'tbd');
+  assert.equal(e.date, '2027-01-27');
 });
 
 test('shapeEcon and shapeEarnings', () => {
