@@ -6,7 +6,7 @@ import { EarningsEvents } from './earnings-events.js';
 
 const DAY = 86400;
 const SNAPSHOT_TTL = 60000;
-const AUX_LOAD_DELAY = 120;
+const AUX_LOAD_DELAY = 250;
 const HUD_LIVE_MS = 500;
 const CACHE_LIMIT = 200;
 const snapshotCache = new Map();
