@@ -216,7 +216,8 @@ export class Screener {
     const baseSort = adrSort ? ideaSort : this.sort;
     const candidates = applyScreen(d.rows, { ...st, adrMin: 0, fx: d.fx === undefined ? 1 : d.fx }, baseSort);
     const needAll = st.adrMin > 0 || adrSort;
-    const targets = (needAll ? candidates : candidates.slice(0, ROWS))
+    const shown = Number.isFinite(this.limit) ? this.limit : candidates.length;
+    const targets = (needAll ? candidates : candidates.slice(0, shown))
       .filter((r) => r.adr == null && !this.adrTried.has(r.s));
     if (!targets.length) return;
 
@@ -288,7 +289,7 @@ export class Screener {
     }
     const sector = e.target.closest('[data-sector]');
     if (sector) { this.state.sector = this.state.sector === sector.dataset.sector ? '' : sector.dataset.sector; this.save(); this.render(); return; }
-    if (e.target.closest('[data-more]')) { this.limit = Infinity; this.render(); return; }
+    if (e.target.closest('[data-more]')) { this.limit = Infinity; this.render(); this.restartAdr(); return; }
     const copy = e.target.closest('[data-copy]');
     if (copy) { this.copySymbols(copy); return; }
     const th = e.target.closest('[data-sort]');
