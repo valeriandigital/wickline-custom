@@ -15,7 +15,7 @@ import { fetchUsList } from './lib/market-lists.mjs';
 import { cleanSpikes, fixFxDailyCloses, fixFxIntradayBars, isStaleHistory, spliceFreshTail } from './lib/clean-bars.mjs';
 import { adr, technicals, buildRow, insights } from './lib/screener.mjs';
 import { parseFeed, buildNameIndex, buildStories, rankStories, CRYPTO } from './lib/news.mjs';
-import { parseFomc, shapeEcon, shapeEarnings } from './lib/calendar.mjs';
+import { parseFomc, shapeEcon, shapeEarning, shapeEarnings } from './lib/calendar.mjs';
 import { MARKETS, MARKET_ORDER, FX_FALLBACK, usCountries, quoteCapUsd, shapeIntlEarnings, shapeListings, mergeMarkets } from './lib/markets.mjs';
 import { HEATMAP_MARKETS, heatmapMarket, marketStocks } from './lib/heatmap-markets.mjs';
 import { metalFutures } from './lib/search-aliases.mjs';
@@ -686,7 +686,7 @@ const SCREENER_SIZE = 3000; // stocks covered, largest by market cap
 const TECH_SIZE = 1500; // how many of them get the trend metrics
 const TECH_TTL = 6 * 3600 * 1000;
 const QUOTE_FIELDS = [
-  'shortName', 'regularMarketPrice', 'regularMarketChangePercent', 'regularMarketVolume', 'regularMarketOpen',
+  'shortName', 'regularMarketPrice', 'regularMarketChangePercent', 'regularMarketVolume', 'regularMarketOpen', 'regularMarketDayLow',
   'regularMarketPreviousClose', 'averageDailyVolume10Day', 'averageDailyVolume3Month', 'marketCap', 'fiftyDayAverage',
   'twoHundredDayAverage', 'fiftyTwoWeekHigh', 'fiftyTwoWeekLow', 'fiftyTwoWeekChangePercent', 'trailingPE',
   'earningsTimestamp', 'earningsTimestampStart', 'averageAnalystRating', 'preMarketChangePercent', 'postMarketChangePercent', 'marketState',
@@ -774,7 +774,7 @@ function refreshAdr(market, symbols) {
   adrJobs.set(market, mapLimit(chunks(stale, 20), 2, async (batch) => {
     for (const host of YAHOO_HOSTS) {
       try {
-        const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(batch.join(','))}&range=1mo&interval=1d`, {
+        const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(batch.join(','))}&range=3mo&interval=1d`, {
           headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
         });
         if (!r.ok) continue;
@@ -787,6 +787,37 @@ function refreshAdr(market, symbols) {
     }
     for (const sym of batch) if (!adrCache.has(sym)) adrCache.set(sym, { t: Date.now(), adr: null });
   }).finally(() => { adrJobs.delete(market); }));
+}
+
+const tradingSnapshotCache = new Map();
+
+async function tradingSnapshot(symbol) {
+  const hit = tradingSnapshotCache.get(symbol);
+  if (hit && Date.now() - hit.t < 60000) return hit.body;
+
+  let adrValue = adrCache.get(symbol)?.adr ?? null;
+  const [quoteRes, dailyRes] = await Promise.allSettled([
+    yahooQuoteBatch([symbol]),
+    adrValue == null ? yahooChart(symbol, '1D', true, false, false) : Promise.resolve(null),
+  ]);
+  const q = quoteRes.status === 'fulfilled' ? quoteRes.value[0] || {} : {};
+  const daily = dailyRes.status === 'fulfilled' ? dailyRes.value : null;
+  const bars = daily?.bars || [];
+  if (adrValue == null && bars.length) {
+    adrValue = adr(bars.map((b) => b.high), bars.map((b) => b.low));
+    adrCache.set(symbol, { t: Date.now(), adr: adrValue });
+  }
+  const last = bars.at(-1);
+  const body = {
+    symbol,
+    adr: adrValue,
+    price: Number.isFinite(q.regularMarketPrice) ? q.regularMarketPrice : daily?.meta?.price ?? last?.close ?? null,
+    dayLow: Number.isFinite(q.regularMarketDayLow) ? q.regularMarketDayLow : last?.low ?? null,
+    marketCap: Number.isFinite(q.marketCap) ? q.marketCap : null,
+  };
+  if (!Number.isFinite(body.price) && !Number.isFinite(body.adr) && !Number.isFinite(body.marketCap) && hit) return hit.body;
+  tradingSnapshotCache.set(symbol, { t: Date.now(), body });
+  return body;
 }
 
 /** The screener's markets: 'us' (Nasdaq's full list), or a stock market of the heatmap (its largest companies). */
@@ -1198,6 +1229,35 @@ async function calendar() {
   return body;
 }
 
+const symbolEarningsCache = new Map();
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+async function symbolEarnings(symbol, from, to) {
+  const key = `${symbol}|${from}|${to}`;
+  const hit = symbolEarningsCache.get(key);
+  if (hit && Date.now() - hit.t < 15 * 60 * 1000) return hit.body;
+  const range = [
+    { operator: 'gte', operands: ['startdatetime', from] },
+    { operator: 'lte', operands: ['startdatetime', to] },
+    { operator: 'eq', operands: ['ticker', symbol] },
+  ];
+  const rows = await yahooCalendar('sp_earnings', EARN_FIELDS, range, 'startdatetime', 'ASC');
+  const seen = new Set();
+  const events = [];
+  for (const row of rows) {
+    const e = shapeEarning(row);
+    if (!e || e.s !== symbol) continue;
+    const id = `${e.date}|${e.when || ''}|${e.act ?? ''}|${e.est ?? ''}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    events.push(e);
+  }
+  const body = { symbol, events: events.sort((a, b) => a.t - b.t) };
+  symbolEarningsCache.set(key, { t: Date.now(), body });
+  if (symbolEarningsCache.size > 200) symbolEarningsCache.delete(symbolEarningsCache.keys().next().value);
+  return body;
+}
+
 // ---------------------------------------------------------------------------
 // Yahoo live prices: one upstream WebSocket, fanned out to browsers over SSE
 // ---------------------------------------------------------------------------
@@ -1373,6 +1433,21 @@ async function handleApi(url, req, res) {
       const body = await screener(market);
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store', ...CORS });
       return res.end(body);
+    }
+    if (url.pathname === '/api/trading/snapshot') {
+      const symbol = (p.get('symbol') || '').trim().toUpperCase();
+      if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return sendJson(res, 400, { error: 'bad symbol' });
+      return sendJson(res, 200, await tradingSnapshot(symbol));
+    }
+    if (url.pathname === '/api/trading/earnings') {
+      const symbol = (p.get('symbol') || '').trim().toUpperCase();
+      const from = p.get('from') || '', to = p.get('to') || '';
+      const a = Date.parse(`${from}T00:00:00Z`), b = Date.parse(`${to}T00:00:00Z`);
+      if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol) || !ISO_DAY.test(from) || !ISO_DAY.test(to)
+        || !Number.isFinite(a) || !Number.isFinite(b) || a > b || b - a > 20 * 366 * 86400e3) {
+        return sendJson(res, 400, { error: 'bad earnings range' });
+      }
+      return sendJson(res, 200, await symbolEarnings(symbol, from, to));
     }
     // The heatmap's other markets (lib/heatmap-markets.mjs): crypto and stock markets outside the US.
     if (url.pathname === '/api/heatmap') {

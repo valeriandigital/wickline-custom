@@ -172,6 +172,8 @@ export default {
   'app.set.futureBars': 'Future bars',
   'app.set.futureBarsNote': 'Empty bars right of the last candle, with their dates on the time axis and room to draw there. 0 turns it off.',
   'custom.trading.title': 'Trading',
+  'custom.trading.hud': 'Trading HUD (ADR, LoD, market cap)',
+  'custom.trading.earnings': 'Earnings events',
   'custom.trading.horizontalGrid': 'Horizontal grid',
   'custom.trading.verticalGrid': 'Vertical grid',
   'custom.trading.sessionOpen': 'Session open lines',

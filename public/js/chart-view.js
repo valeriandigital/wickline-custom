@@ -34,6 +34,7 @@ import { chosenZone, clockSeconds, chartSeconds, crosshairText, tickText } from 
 import { settings as appSettings } from './env.js';
 import { tradingSettings as customTradingSettings } from './custom/trading-settings.js';
 import { SessionOpenLines } from './custom/session-open-lines.js';
+import { TradingHud } from './custom/trading-hud.js';
 import { futureTimes } from './future-times.js';
 
 const DAY = 86400;
@@ -485,6 +486,7 @@ export class ChartView {
     });
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
     this.sessionOpenLines = new SessionOpenLines(this, () => THEMES[currentTheme].grid);
+    this.tradingHud = new TradingHud(this);
     // The future's time points: a series with no values on a hidden scale of its own, so only the
     // time scale sees them (labels, crosshair, drawings). this.bars never holds them (syncFuture).
     this.future = [];
@@ -732,6 +734,7 @@ export class ChartView {
       if (this.replayPick) { this.pickReplayAt(this.paneCoords(e)); return; }
       const alert = this.alertLineHit(e);
       if (alert) { e.preventDefault(); this.hooks.onEditAlertLine(this, alert.id); return; }
+      if (this.tradingHud.isMarkerHovered()) return;
       this.drawings.handleClick({ point: this.paneCoords(e), shift: e.shiftKey });
     }, true);
 
@@ -744,8 +747,9 @@ export class ChartView {
       }
       if (real) this.drawings.handleMove(param);
       if (this.replayPick) this.movePick(param);
-      else if (real && !this.drag) this.chartEl.style.cursor = param.point && this.paperHit(param.point.y) ? 'ns-resize'
-        : !param.sourceEvent.buttons && this.alertLineHit(param.sourceEvent) ? 'pointer' : '';
+      else if (real && !this.drag) this.chartEl.style.cursor = this.tradingHud.isMarkerHovered() ? 'pointer'
+        : param.point && this.paperHit(param.point.y) ? 'ns-resize'
+          : !param.sourceEvent.buttons && this.alertLineHit(param.sourceEvent) ? 'pointer' : '';
       this.updateLegend(param);
       this.positionPaneLegends();
       if (real || !param.point) this.hooks.onCrosshair?.(this, param);
@@ -1031,6 +1035,7 @@ export class ChartView {
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
     this.main.attachPrimitive(this.sessionOpenLines);
+    this.tradingHud.setMainSeries(this.main);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1497,6 +1502,7 @@ export class ChartView {
         this.main.detachPrimitive(this.drawings);
         this.main.detachPrimitive(this.countdown);
         this.main.detachPrimitive(this.sessionOpenLines);
+        this.tradingHud.setMainSeries(null);
         this.alertLines = []; this.extLine = null;
         try { this.chart.removeSeries(this.main); } catch { /* gone */ }
         this.main = null;
@@ -1751,6 +1757,7 @@ export class ChartView {
     this.priceAxisActions?.destroy();
     this.shiftMeasure.destroy();
     this.barInspector?.destroy();
+    this.tradingHud.destroy();
     this.destroyed = true;
     clearInterval(this.replay?.timer);
     VIEWS.delete(this);
@@ -1866,6 +1873,7 @@ export class ChartView {
 
   async load() {
     this.hoveredAlertId = null;
+    this.tradingHud.prepare();
     this.priceAxisActions?.close();
     this.shiftMeasure.cancel();
     this.barInspector?.cancel();
@@ -1927,6 +1935,7 @@ export class ChartView {
       this.drawings.setContext(this.state.symbol, tf.sec);
       this.renderAll(true);
       this.updateTitle();
+      this.tradingHud.load();
       this.applyAlertLines();
       this.setExtended(null); // a new symbol starts without an extended-hours price
       for (const e of this.compareEntries.values()) this.loadCompare(e);
@@ -1964,6 +1973,7 @@ export class ChartView {
       this.drawings.setBars(this.bars, 10 ** -(this.meta?.precision ?? 2));
       this.setStatus('error');
       this.showError(e.message || String(e), e.code);
+      this.tradingHud.clear();
       this.updateTitle();
       this.hooks.onChange?.(this);
     } finally {
@@ -2003,6 +2013,7 @@ export class ChartView {
         this.replay.idx += older.length;
       }
       this.renderAll(false); // the chart keeps its scroll position when data is prepended
+      this.tradingHud.onHistoryChanged();
       added = older.length;
       return added;
     } catch (e) {
@@ -2323,6 +2334,7 @@ export class ChartView {
     this.drawings.setBars(this.bars, 10 ** -(this.meta?.precision ?? 2));
     this.updateLegend(this.lastCrosshair);
     this.updateQuickTrade();
+    this.tradingHud.updateLive();
     this.hooks.onUpdate?.(this);
   }
 

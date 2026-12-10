@@ -7,6 +7,8 @@ const DEFAULTS = Object.freeze({
   horizontalGrid: false,
   verticalGrid: false,
   sessionOpenLines: true,
+  tradingHud: true,
+  earningsEvents: true,
 });
 
 function normalized(value) {
@@ -15,6 +17,8 @@ function normalized(value) {
     horizontalGrid: typeof v.horizontalGrid === 'boolean' ? v.horizontalGrid : DEFAULTS.horizontalGrid,
     verticalGrid: typeof v.verticalGrid === 'boolean' ? v.verticalGrid : DEFAULTS.verticalGrid,
     sessionOpenLines: typeof v.sessionOpenLines === 'boolean' ? v.sessionOpenLines : DEFAULTS.sessionOpenLines,
+    tradingHud: typeof v.tradingHud === 'boolean' ? v.tradingHud : DEFAULTS.tradingHud,
+    earningsEvents: typeof v.earningsEvents === 'boolean' ? v.earningsEvents : DEFAULTS.earningsEvents,
   };
 }
 
@@ -24,6 +28,8 @@ export const tradingSettings = {
   get horizontalGrid() { return state.horizontalGrid; },
   get verticalGrid() { return state.verticalGrid; },
   get sessionOpenLines() { return state.sessionOpenLines; },
+  get tradingHud() { return state.tradingHud; },
+  get earningsEvents() { return state.earningsEvents; },
 };
 
 export function saveTradingSettings(value) {

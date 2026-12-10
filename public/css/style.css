@@ -373,6 +373,31 @@ body.popout .hide-popout { display: none; }
 .lg-ohlc .lg-ext { padding-left: 10px; border-left: 1px solid var(--border); }
 .lg-ohlc .lg-ext b:first-of-type { color: var(--accent-text); }
 
+.trading-hud {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; width: fit-content;
+  margin: 0 0 4px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+.trading-hud[hidden] { display: none; }
+.trading-hud b { color: var(--text); font-weight: 600; }
+.trading-hud button { color: var(--accent-text); font-size: inherit; padding: 0; }
+.trading-hud button:hover { text-decoration: underline; }
+.earnings-pop {
+  position: absolute; z-index: 7; width: 250px; padding: 10px 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; text-shadow: none;
+}
+.earnings-pop[hidden] { display: none; }
+.earnings-pop-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.earnings-pop-title b { color: var(--text-strong); }
+.earnings-pop-time { color: var(--muted); font-size: 11px; }
+.earnings-pop-row { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; }
+.earnings-pop-row span:first-child { color: var(--muted); }
+.earnings-pop .up { color: var(--up); }
+.earnings-pop .down { color: var(--down); }
+.earnings-pop-actions { display: flex; justify-content: flex-end; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border); }
+.earnings-pop-actions button { color: var(--accent-text); font-size: 12px; }
+
 .lg-row {
   display: flex; align-items: center; gap: 8px;
   min-height: 22px; padding: 0 4px 0 0; width: fit-content; max-width: 100%;

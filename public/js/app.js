@@ -239,6 +239,7 @@ function createView(state) {
     onMaximize: (x) => setMaximized(maximized === x ? null : x),
     onPopout: popout,
     onSearch: (x) => { setActive(x); openSymbolSearch(x); },
+    onOpenNews: (x) => { setActive(x); newsPanel.openSymbol(); },
     onEditScript: (x, id) => { if (id) editor.edit(id); },
     onSettings: () => openSettings(),
     onCreateAlert: (x, price) => openAlertDialog(x.state.symbol, price, x.meta.precision),
@@ -668,6 +669,8 @@ function openSettings() {
   $('#set-grid-horizontal').checked = customTradingSettings.horizontalGrid;
   $('#set-grid-vertical').checked = customTradingSettings.verticalGrid;
   $('#set-session-open').checked = customTradingSettings.sessionOpenLines;
+  $('#set-trading-hud').checked = customTradingSettings.tradingHud;
+  $('#set-earnings-events').checked = customTradingSettings.earningsEvents;
   $('#set-td-key').value = settings.tdKey;
   $('#set-td-rate').value = settings.tdRate;
   $('#set-api').value = settings.apiBase;
@@ -794,6 +797,8 @@ $('#settings-form').addEventListener('submit', async (e) => {
     horizontalGrid: $('#set-grid-horizontal').checked,
     verticalGrid: $('#set-grid-vertical').checked,
     sessionOpenLines: $('#set-session-open').checked,
+    tradingHud: $('#set-trading-hud').checked,
+    earningsEvents: $('#set-earnings-events').checked,
   });
   setLang($('#set-lang').value || null); // '' = follow the system
   settingsModal.hidden = true;

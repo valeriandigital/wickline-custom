@@ -434,9 +434,11 @@
         <label><span data-i18n="app.set.futureBars">Future bars</span><input id="set-future-bars" class="field" type="number" min="0" max="500" step="1"></label>
         <p class="form-note" data-i18n="app.set.futureBarsNote">Empty bars right of the last candle, with their dates on the time axis and room to draw there. 0 turns it off.</p>
         <div class="set-sec" data-i18n="custom.trading.title">Trading</div>
-        <label class="set-check"><input type="checkbox" id="set-grid-horizontal"><span data-i18n="custom.trading.horizontalGrid">Horizontal grid</span></label>
-        <label class="set-check"><input type="checkbox" id="set-grid-vertical"><span data-i18n="custom.trading.verticalGrid">Vertical grid</span></label>
+        <label class="set-check"><input type="checkbox" id="set-trading-hud"><span data-i18n="custom.trading.hud">Trading HUD (ADR, LoD, market cap)</span></label>
+        <label class="set-check"><input type="checkbox" id="set-earnings-events"><span data-i18n="custom.trading.earnings">Earnings events</span></label>
         <label class="set-check"><input type="checkbox" id="set-session-open"><span data-i18n="custom.trading.sessionOpen">Session open lines</span></label>
+        <label class="set-check"><input type="checkbox" id="set-grid-vertical"><span data-i18n="custom.trading.verticalGrid">Vertical grid</span></label>
+        <label class="set-check"><input type="checkbox" id="set-grid-horizontal"><span data-i18n="custom.trading.horizontalGrid">Horizontal grid</span></label>
         <p class="form-note" data-i18n="custom.trading.sessionOpenNote">Session open lines use the chart's session metadata and the existing Grid color from Appearance.</p>
         <div id="set-mode" class="set-mode"></div>
         <label id="set-updates-row" class="set-check" hidden><input type="checkbox" id="set-updates"><span data-i18n="app.set.updates">Tell me when a new version of Wickline is out (asks GitHub Releases now and then; nothing about you is sent)</span></label>

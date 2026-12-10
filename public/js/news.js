@@ -170,6 +170,14 @@ export class NewsPanel {
 
   toggle() { if (this.isOpen) this.close(); else this.open(); }
 
+  async openSymbol() {
+    this.state.view = 'symbol';
+    this.save();
+    this.symbolNews = null;
+    if (!this.isOpen) await this.open();
+    else { this.render(); this.loadNews(); }
+  }
+
   /** Called when the active chart changes: the symbol tab follows it. */
   syncSymbol() {
     if (!this.isOpen || (!this.news && !this.symbolNews)) return;
