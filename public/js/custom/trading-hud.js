@@ -224,7 +224,8 @@ export class TradingHud {
   }
 
   async onHistoryChanged() {
-    if (!this.eligible() || !tradingSettings.earningsEvents || !this.view.bars.length) return;
+    if (!this.eligible() || !tradingSettings.earningsEvents || !this.view.bars.length
+      || this.symbol !== this.view.ticker) return;
     const gen = this.gen;
     const symbol = this.view.ticker;
     const today = Math.floor(Date.now() / 86400000);
