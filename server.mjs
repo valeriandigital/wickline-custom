@@ -817,8 +817,11 @@ async function tradingSnapshot(symbol) {
     adrValue = adrRes.value;
     adrCache.set(symbol, { t: Date.now(), adr: adrValue });
   }
-  const earningsT = Number.isFinite(q.earningsTimestamp) ? q.earningsTimestamp
-    : Number.isFinite(q.earningsTimestampStart) ? q.earningsTimestampStart : null;
+  const nowSec = Date.now() / 1000;
+  const earningsCandidates = [q.earningsTimestampStart, q.earningsTimestampEnd, q.earningsTimestamp]
+    .filter((t) => Number.isFinite(t) && t >= nowSec - DAY)
+    .sort((a, b) => a - b);
+  const earningsT = earningsCandidates[0] ?? null;
   const body = {
     symbol,
     adr: adrValue,
