@@ -3,15 +3,8 @@
 import { tradingSettings } from './trading-settings.js';
 
 const DAY = 86400;
-
-function lowerBound(bars, time) {
-  let lo = 0, hi = bars.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (bars[mid].time < time) lo = mid + 1; else hi = mid;
-  }
-  return lo;
-}
+const timeOfDay = (t) => ((t % DAY) + DAY) % DAY;
+const dayOf = (t) => Math.floor(t / DAY);
 
 export class SessionOpenLines {
   constructor(view, color) {
@@ -19,7 +12,7 @@ export class SessionOpenLines {
     this.color = color;
     this.chart = null;
     this.request = null;
-    this._views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (target) => this.draw(target) }) }];
+    this._views = [{ zOrder: () => 'normal', renderer: () => ({ draw: (target) => this.draw(target) }) }];
   }
 
   attached({ chart, requestUpdate }) {
@@ -36,24 +29,9 @@ export class SessionOpenLines {
   paneViews() { return this._views; }
   update() { this.request?.(); }
 
-  logicalAt(time, day) {
-    const bars = this.view.bars;
-    const k = lowerBound(bars, time);
-    if (k < bars.length && bars[k].time === time) return k;
-    if (k <= 0 || k >= bars.length) return null;
-
-    const a = bars[k - 1], b = bars[k];
-    if (Math.floor(a.time / DAY) !== day || Math.floor(b.time / DAY) !== day) return null;
-
-    const span = b.time - a.time;
-    const maxSide = this.view.tf.sec * 1.5;
-    if (!(span > 0) || time - a.time > maxSide || b.time - time > maxSide) return null;
-    return k - 1 + (time - a.time) / span;
-  }
-
   draw(target) {
     const v = this.view;
-    const sessionOpen = v.meta?.sessionOpen;
+    const sessionOpen = Number.isFinite(v.feed?.sessionOpen) ? v.feed.sessionOpen : v.meta?.sessionOpen;
     if (!tradingSettings.sessionOpenLines || v.tf.daily || !Number.isFinite(sessionOpen) || !v.bars.length || !this.chart) return;
 
     const ts = this.chart.timeScale();
@@ -64,13 +42,14 @@ export class SessionOpenLines {
     const to = Math.min(v.bars.length - 1, Math.ceil(range.to) + 2);
     if (from > to) return;
 
-    const firstDay = Math.floor(v.bars[from].time / DAY);
-    const lastDay = Math.floor(v.bars[to].time / DAY);
     const xs = [];
-    for (let day = firstDay; day <= lastDay; day++) {
-      const logical = this.logicalAt(day * DAY + sessionOpen, day);
-      if (logical == null) continue;
-      const x = ts.logicalToCoordinate(logical);
+    let lastDay = null;
+    for (let i = from; i <= to; i++) {
+      const bar = v.bars[i];
+      const day = dayOf(bar.time);
+      if (day === lastDay || timeOfDay(bar.time) < sessionOpen) continue;
+      lastDay = day;
+      const x = ts.logicalToCoordinate(i);
       if (x != null) xs.push(x);
     }
     if (!xs.length) return;
