@@ -6,6 +6,7 @@ import { EarningsEvents } from './earnings-events.js';
 
 const DAY = 86400;
 const SNAPSHOT_TTL = 60000;
+const AUX_LOAD_DELAY = 120;
 const HUD_LIVE_MS = 500;
 const CACHE_LIMIT = 200;
 const snapshotCache = new Map();
@@ -204,6 +205,11 @@ export class TradingHud {
     const today = Math.floor(Date.now() / 86400000);
     const fromDay = Math.max(barDay(first), today - 20 * 366);
     const toDay = today + 120;
+
+    // Chart rendering is already complete. Avoid starting auxiliary Yahoo work for symbols
+    // the user only flicks through while scanning a list.
+    await new Promise((resolve) => setTimeout(resolve, AUX_LOAD_DELAY));
+    if (gen !== this.gen || symbol !== this.view.ticker) return;
 
     const [snap, events] = await Promise.all([
       tradingSettings.tradingHud ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
