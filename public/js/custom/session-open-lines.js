@@ -1,10 +1,18 @@
-// Vertical markers for the regular session open, drawn as a custom chart primitive.
+// Vertical markers for the regular session open, drawn behind the price series.
 
 import { tradingSettings } from './trading-settings.js';
 
 const DAY = 86400;
-const timeOfDay = (t) => ((t % DAY) + DAY) % DAY;
 const dayOf = (t) => Math.floor(t / DAY);
+
+function lowerBound(bars, time) {
+  let lo = 0, hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].time < time) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
 
 export class SessionOpenLines {
   constructor(view, color) {
@@ -12,7 +20,7 @@ export class SessionOpenLines {
     this.color = color;
     this.chart = null;
     this.request = null;
-    this._views = [{ zOrder: () => 'normal', renderer: () => ({ draw: (target) => this.draw(target) }) }];
+    this._views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (target) => this.draw(target) }) }];
   }
 
   attached({ chart, requestUpdate }) {
@@ -42,13 +50,13 @@ export class SessionOpenLines {
     const to = Math.min(v.bars.length - 1, Math.ceil(range.to) + 2);
     if (from > to) return;
 
+    const firstDay = dayOf(v.bars[from].time);
+    const lastDay = dayOf(v.bars[to].time);
     const xs = [];
-    let lastDay = null;
-    for (let i = from; i <= to; i++) {
-      const bar = v.bars[i];
-      const day = dayOf(bar.time);
-      if (day === lastDay || timeOfDay(bar.time) < sessionOpen) continue;
-      lastDay = day;
+
+    for (let day = firstDay; day <= lastDay; day++) {
+      const i = lowerBound(v.bars, day * DAY + sessionOpen);
+      if (i >= v.bars.length || dayOf(v.bars[i].time) !== day) continue;
       const x = ts.logicalToCoordinate(i);
       if (x != null) xs.push(x);
     }
