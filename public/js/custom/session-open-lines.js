@@ -40,7 +40,7 @@ export class SessionOpenLines {
   draw(target) {
     const v = this.view;
     const sessionOpen = Number.isFinite(v.feed?.sessionOpen) ? v.feed.sessionOpen : v.meta?.sessionOpen;
-    if (!tradingSettings.sessionOpenLines || v.tf.daily || !Number.isFinite(sessionOpen) || !v.bars.length || !this.chart) return;
+    if (!tradingSettings.sessionOpenLines || v.tf.sec > 3600 || !Number.isFinite(sessionOpen) || !v.bars.length || !this.chart) return;
 
     const ts = this.chart.timeScale();
     const range = ts.getVisibleLogicalRange();
