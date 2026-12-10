@@ -2518,8 +2518,8 @@ export class ChartView {
     let i = bars.length - 1;
     while (i >= 0 && bars[i].time - tz + this.tf.sec > clock + 1) i--;
     if (i < 0) {
-      this.endReplay(t('chart.replay.noCandles', { tf: this.tf.label }));
-      return;
+      this.hooks.onReplay?.(this, 'notice', t('chart.replay.tooFarBack'));
+      i = 0;
     }
     this.pauseReplay();
     this.replay.all = bars;
