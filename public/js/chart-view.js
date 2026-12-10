@@ -1646,6 +1646,7 @@ export class ChartView {
 
   /** Latest pre-market / after-hours / overnight trade of a stock, or null during the regular session. */
   setExtended(x) {
+    if (this.replay) x = null;
     if (!x && !this.ext) return;
     const label = !x ? '' : x.session === 0 ? 'Pre' : x.session === 2 ? 'Post' : 'Overnight';
     if (x && this.ext?.price === x.price && this.ext.label === label) return;
@@ -2416,6 +2417,7 @@ export class ChartView {
     this.q('.rp-banner').hidden = true;
     this.q('.rp-pick').hidden = true;
     this.replay = { all, idx: i, playing: false, speed, timer: null, clock: 0 };
+    this.setExtended(null);
     this.bars = all.slice(0, i + 1);
     const range = this.chart.timeScale().getVisibleLogicalRange();
     const width = range ? Math.max(30, range.to - range.from) : 150;
