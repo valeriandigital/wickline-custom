@@ -201,6 +201,13 @@ export class Screener {
 
   save() { store.set('screener', this.state); }
 
+  restartAdr() {
+    this.adrJob++;
+    this.adrLoading = false;
+    this.adrProgress = null;
+    this.loadAdr();
+  }
+
   async loadAdr() {
     if (this.adrLoading || !this.data || !this.isOpen || this.state.market !== 'us') return;
     const d = this.data, st = this.state;
@@ -270,12 +277,15 @@ export class Screener {
     this.save();
     this.selected = -1;
     this.render();
-    this.loadAdr();
+    this.restartAdr();
   }
 
   onClick(e) {
     const idea = e.target.closest('[data-idea]');
-    if (idea) { this.state.idea = idea.dataset.idea; this.sort = null; this.limit = ROWS; this.selected = -1; this.save(); this.render(); return; }
+    if (idea) {
+      this.state.idea = idea.dataset.idea; this.sort = null; this.limit = ROWS; this.selected = -1;
+      this.save(); this.render(); this.restartAdr(); return;
+    }
     const sector = e.target.closest('[data-sector]');
     if (sector) { this.state.sector = this.state.sector === sector.dataset.sector ? '' : sector.dataset.sector; this.save(); this.render(); return; }
     if (e.target.closest('[data-more]')) { this.limit = Infinity; this.render(); return; }
@@ -287,7 +297,7 @@ export class Screener {
       const cur = this.sort || IDEAS.find((x) => x.id === this.state.idea).sort;
       this.sort = [key, cur[0] === key ? -cur[1] : key === 's' || key === 'sec' ? 1 : -1];
       this.render();
-      this.loadAdr();
+      this.restartAdr();
       return;
     }
     const row = e.target.closest('[data-row]');
