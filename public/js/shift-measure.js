@@ -6,7 +6,9 @@ export class ShiftDragMeasure {
     this.pointAt = pointAt;
     this.canStart = canStart;
     this.session = null;
+    this.rightCandidate = null;
     this.suppressClick = false;
+    this.suppressContextMenu = false;
     this.listeners = [];
     const doc = host.ownerDocument, win = doc.defaultView;
     const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
@@ -17,28 +19,41 @@ export class ShiftDragMeasure {
     };
     listen(win, 'pointerdown', (e) => {
       if (this.session) {
-        if (e.pointerId !== this.session.pointerId || e.button !== 0 || !host.contains(e.target)) this.cancel();
+        const button = this.session.mode === 'right' ? 2 : 0;
+        if (e.pointerId !== this.session.pointerId || e.button !== button || !host.contains(e.target)) this.cancel();
         return;
       }
+      this.rightCandidate = null;
       this.suppressClick = false;
+      this.suppressContextMenu = false;
       layer.clearMeasurement();
     });
     listen(host, 'pointerdown', (e) => {
       if (this.session) {
-        if (e.pointerId !== this.session.pointerId || e.button !== 0) return;
+        if (this.session.mode !== 'shift' || e.pointerId !== this.session.pointerId || e.button !== 0) return;
         const point = pointAt(e, false);
         if (!point || !this.move(e)) { this.cancel(); return; }
         stop(e);
         this.finish();
         return;
       }
-      if (e.button !== 0 || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey
-        || (e.pointerType && e.pointerType !== 'mouse') || (e.buttons != null && e.buttons !== 1) || !canStart()) return;
+      const mouse = !e.pointerType || e.pointerType === 'mouse';
+      const noMods = !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (e.button === 2 && !e.shiftKey && noMods && mouse && (e.buttons == null || e.buttons === 2) && canStart()) {
+        const point = pointAt(e, false);
+        if (point && canStart(point)) {
+          this.rightCandidate = { pointerId: e.pointerId, key: layer.key, series: layer.series,
+            point, startX: e.clientX, startY: e.clientY, dragged: false };
+        }
+        return;
+      }
+      if (e.button !== 0 || !e.shiftKey || !noMods || !mouse
+        || (e.buttons != null && e.buttons !== 1) || !canStart()) return;
       const point = pointAt(e, false);
       if (!point || !canStart(point) || !layer.beginMeasurement(point.x, point.y)) return;
       stop(e);
       this.suppressClick = true;
-      this.session = { pointerId: e.pointerId, key: layer.key, series: layer.series,
+      this.session = { mode: 'shift', pointerId: e.pointerId, key: layer.key, series: layer.series,
         startX: e.clientX, startY: e.clientY, moved: false, captured: true };
       host.classList.add('shift-measuring');
       try { host.setPointerCapture(e.pointerId); } catch { this.cancel(); }
@@ -46,17 +61,56 @@ export class ShiftDragMeasure {
     for (const type of ['mousedown', 'mouseup', 'click', 'dblclick']) {
       listen(host, type, (e) => { if (this.suppressClick && e.button === 0) stop(e); });
     }
+    listen(host, 'contextmenu', (e) => {
+      if (!this.suppressContextMenu && this.session?.mode !== 'right') return;
+      this.suppressContextMenu = false;
+      stop(e);
+    });
     listen(win, 'pointermove', (e) => {
+      const candidate = this.rightCandidate;
+      if (candidate && e.pointerId === candidate.pointerId) {
+        const outside = e.clientX < 0 || e.clientY < 0 || e.clientX >= win.innerWidth || e.clientY >= win.innerHeight;
+        if (outside || (e.buttons & 2) === 0 || (e.buttons & ~2)) { this.rightCandidate = null; return; }
+        if (!candidate.dragged && Math.hypot(e.clientX - candidate.startX, e.clientY - candidate.startY) >= 3) {
+          candidate.dragged = true;
+          this.suppressContextMenu = true;
+          if (layer.key === candidate.key && layer.series === candidate.series && canStart()
+            && layer.beginMeasurement(candidate.point.x, candidate.point.y)) {
+            this.rightCandidate = null;
+            this.session = { mode: 'right', pointerId: candidate.pointerId, key: candidate.key, series: candidate.series,
+              startX: candidate.startX, startY: candidate.startY, moved: true, captured: false };
+            host.classList.add('shift-measuring');
+            this.move(e);
+          }
+          stop(e);
+          return;
+        }
+        if (candidate.dragged) stop(e);
+        return;
+      }
       if (!this.session || e.pointerId !== this.session.pointerId) return;
-      if ((e.buttons & ~1) || e.clientX < 0 || e.clientY < 0 || e.clientX >= win.innerWidth || e.clientY >= win.innerHeight) { this.cancel(); return; }
+      const wrongButtons = this.session.mode === 'right'
+        ? ((e.buttons & 2) === 0 || (e.buttons & ~2))
+        : (e.buttons & ~1);
+      if (wrongButtons || e.clientX < 0 || e.clientY < 0 || e.clientX >= win.innerWidth || e.clientY >= win.innerHeight) { this.cancel(); return; }
       this.move(e);
     });
     const release = (e) => {
       const s = this.session;
-      if (!s || e.button !== 0 || (e.pointerId != null && e.pointerId !== s.pointerId)) return;
+      if (!s) {
+        const candidate = this.rightCandidate;
+        if (!candidate || e.button !== 2 || (e.pointerId != null && e.pointerId !== candidate.pointerId)) return;
+        this.rightCandidate = null;
+        if (candidate.dragged) stop(e);
+        return;
+      }
+      const button = s.mode === 'right' ? 2 : 0;
+      if (e.button !== button || (e.pointerId != null && e.pointerId !== s.pointerId)) return;
       this.move(e);
       stop(e);
-      if (this.session) this.releaseCapture(s);
+      if (!this.session) return;
+      if (s.mode === 'right') this.finish();
+      else this.releaseCapture(s);
     };
     listen(win, 'pointerup', release);
     listen(win, 'mouseup', release);
@@ -64,10 +118,20 @@ export class ShiftDragMeasure {
     listen(host, 'lostpointercapture', (e) => {
       if (e.pointerId === this.session?.pointerId && this.session.captured) this.cancel();
     });
-    for (const type of ['mouseout', 'pointerout']) listen(win, type, (e) => { if (!e.relatedTarget && this.session) this.cancel(); });
+    for (const type of ['mouseout', 'pointerout']) listen(win, type, (e) => {
+      if (!e.relatedTarget && this.session) this.cancel();
+      if (!e.relatedTarget) this.rightCandidate = null;
+    });
     // Focus changes cancel an unfinished gesture, not a completed readout.
-    for (const type of ['blur', 'pagehide']) listen(win, type, () => { if (this.session) this.cancel(); });
-    listen(doc, 'visibilitychange', () => { if (doc.hidden && this.session) this.cancel(); });
+    for (const type of ['blur', 'pagehide']) listen(win, type, () => {
+      this.rightCandidate = null;
+      if (this.session) this.cancel();
+    });
+    listen(doc, 'visibilitychange', () => {
+      if (!doc.hidden) return;
+      this.rightCandidate = null;
+      if (this.session) this.cancel();
+    });
     listen(win, 'keydown', (e) => {
       // Completed measurements use the app's normal Escape chain (dialogs first).
       if (e.key === 'Escape' && this.session) { stop(e); this.cancel(); }
@@ -109,6 +173,8 @@ export class ShiftDragMeasure {
   }
 
   destroy() {
+    this.rightCandidate = null;
+    this.suppressContextMenu = false;
     this.cancel();
     this.listeners.forEach((remove) => remove());
   }
