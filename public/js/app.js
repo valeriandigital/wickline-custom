@@ -40,6 +40,7 @@ import {
   setCommunityView, likeUrl, isOfficial, authorLabel,
 } from './community.js';
 import { settings, apiUrl, dataMode } from './env.js';
+import { tradingSettings as customTradingSettings, saveTradingSettings } from './custom/trading-settings.js';
 import { futureBarsSetting } from './future-times.js';
 import { chosenZone, utcSuffix } from './time-display.js';
 import { tdCheckKey } from './twelvedata.js';
@@ -664,6 +665,9 @@ function openSettings() {
     o.textContent = suffix ? `(${suffix}) ${o.dataset.label}` : o.dataset.label;
   }
   $('#set-future-bars').value = settings.futureBars;
+  $('#set-grid-horizontal').checked = customTradingSettings.horizontalGrid;
+  $('#set-grid-vertical').checked = customTradingSettings.verticalGrid;
+  $('#set-session-open').checked = customTradingSettings.sessionOpenLines;
   $('#set-td-key').value = settings.tdKey;
   $('#set-td-rate').value = settings.tdRate;
   $('#set-api').value = settings.apiBase;
@@ -786,6 +790,11 @@ $('#settings-form').addEventListener('submit', async (e) => {
   settings.set('apiBase', $('#set-api').value.trim());
   settings.set('chartTimeZone', $('#set-tz').value);
   settings.set('futureBars', futureBarsSetting($('#set-future-bars').value));
+  saveTradingSettings({
+    horizontalGrid: $('#set-grid-horizontal').checked,
+    verticalGrid: $('#set-grid-vertical').checked,
+    sessionOpenLines: $('#set-session-open').checked,
+  });
   setLang($('#set-lang').value || null); // '' = follow the system
   settingsModal.hidden = true;
   location.reload(); // simplest way to reconnect every chart with the new sources

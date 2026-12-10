@@ -32,6 +32,8 @@ import { askConfirm } from './confirm-dialog.js';
 import { startDownload, whenDownloaded, formatBytes } from './history.js';
 import { chosenZone, clockSeconds, chartSeconds, crosshairText, tickText } from './time-display.js';
 import { settings as appSettings } from './env.js';
+import { tradingSettings as customTradingSettings } from './custom/trading-settings.js';
+import { SessionOpenLines } from './custom/session-open-lines.js';
 import { futureTimes } from './future-times.js';
 
 const DAY = 86400;
@@ -130,7 +132,10 @@ function chartOptions(themeName) {
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif',
       panes: { separatorColor: t.separator, separatorHoverColor: alpha(CANDLES.accent, 0.3), enableResize: true },
     },
-    grid: { vertLines: { color: t.grid }, horzLines: { color: t.grid } },
+    grid: {
+      vertLines: { color: t.grid, visible: customTradingSettings.verticalGrid },
+      horzLines: { color: t.grid, visible: customTradingSettings.horizontalGrid },
+    },
     crosshair: {
       mode: LWC.CrosshairMode.Normal,
       vertLine: { color: t.crosshair, labelBackgroundColor: t.label },
@@ -479,6 +484,7 @@ export class ChartView {
       styleFor: (tool) => templates.defaultStyle(tool),
     });
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
+    this.sessionOpenLines = new SessionOpenLines(this, () => THEMES[currentTheme].grid);
     // The future's time points: a series with no values on a hidden scale of its own, so only the
     // time scale sees them (labels, crosshair, drawings). this.bars never holds them (syncFuture).
     this.future = [];
@@ -1024,6 +1030,7 @@ export class ChartView {
     }
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
+    this.main.attachPrimitive(this.sessionOpenLines);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1056,6 +1063,7 @@ export class ChartView {
     const t = THEMES[currentTheme];
     this.chart.applyOptions({ ...chartOptions(currentTheme), rightPriceScale: { borderColor: t.border }, timeScale: { borderColor: t.border } });
     this.drawings.setTheme({ bg: t.bg, text: t.strong });
+    this.sessionOpenLines.update();
   }
 
   /** New theme colors: chart chrome always; series only when candle/line colors changed. */
@@ -1488,6 +1496,7 @@ export class ChartView {
         this.clearFuture(); // set again by renderAll, after the new main series has the bars
         this.main.detachPrimitive(this.drawings);
         this.main.detachPrimitive(this.countdown);
+        this.main.detachPrimitive(this.sessionOpenLines);
         this.alertLines = []; this.extLine = null;
         try { this.chart.removeSeries(this.main); } catch { /* gone */ }
         this.main = null;
