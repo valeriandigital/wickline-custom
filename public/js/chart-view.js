@@ -437,6 +437,7 @@ export class ChartView {
       rightPriceScale: { borderColor: THEMES[currentTheme].border, scaleMargins: { top: 0.1, bottom: 0.12 } },
       timeScale: {
         borderColor: THEMES[currentTheme].border, rightOffset: this.futureBars || 10, barSpacing: 8, timeVisible: true, secondsVisible: false,
+        rightBarStaysOnScroll: true,
         ...(this.tzZone ? { tickMarkFormatter: (t, type) => tickText(this.meta, t, this.tzZone, this.tf?.daily, type, locale) } : {}),
       },
     });
@@ -1512,12 +1513,43 @@ export class ChartView {
     this.hooks.onSymbol?.(this, full);
   }
 
+  /** Right edge of the current view, kept by real time rather than bar index across timeframes. */
+  timeframeView() {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (!range || !this.bars.length) return null;
+    const i = Math.max(0, Math.min(this.bars.length - 1, Math.floor(range.to)));
+    const end = this.utcAt(this.bars[i].time) + this.tf.sec;
+    return { end, width: Math.max(1, range.to - range.from), right: range.to - i };
+  }
+
+  /** Restores the same historical right edge after the new timeframe has loaded. */
+  async restoreTimeframeView(view, gen) {
+    if (!view || gen !== this.loadGen || this.replay || !this.bars.length) return;
+    const target = view.end + (this.meta.tzOffset || 0) - 1;
+    const from = target - Math.max(300, Math.ceil(view.width)) * this.tf.sec;
+    for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
+      if (!(await this.loadOlder({ from }))) break;
+      if (gen !== this.loadGen || this.replay) return;
+    }
+    if (gen !== this.loadGen || this.replay || !this.bars.length) return;
+    if (this.bars[0].time > target && this.feed?.pendingAsk && !this.histDeclined) {
+      this.askHistory(this.feed.pendingAsk, { resume: () => this.restoreTimeframeView(view, gen) });
+      return;
+    }
+    const i = Math.max(0, this.indexAtOrBefore(target));
+    const to = i + view.right;
+    this.chart.timeScale().setVisibleLogicalRange({ from: to - view.width, to });
+  }
+
   /** Any timeframe: '45m', '4h', or typed forms such as '45', '240', 'D' (see timeframes.js). */
   setTimeframe(tf) {
     const id = tfIdOf(tf);
     if (!id || id === this.state.tf) return;
+    const view = this.replay ? null : this.timeframeView();
     this.state.tf = id;
-    this.load();
+    const loaded = this.load();
+    const gen = this.loadGen;
+    if (view) loaded.then(() => this.restoreTimeframeView(view, gen));
     this.hooks.onTimeframe?.(this, id);
   }
 
