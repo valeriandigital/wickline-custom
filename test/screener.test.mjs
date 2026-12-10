@@ -1,7 +1,7 @@
 // Tests for the stock screener: metrics, signals, insights (lib/screener.mjs) and the
 // ideas/filters/sorting in the panel (public/js/screener.js).
 import assert from 'node:assert/strict';
-import { rsi, technicals, signals, buildRow, insights } from '../lib/screener.mjs';
+import { adr, rsi, technicals, signals, buildRow, insights } from '../lib/screener.mjs';
 import { applyScreen, IDEAS, fmtCap } from '../public/js/screener.js';
 
 let failed = 0;
@@ -16,6 +16,12 @@ test('RSI: 100 on a steady rise, 0 on a steady fall, 50 when flat', () => {
   assert.equal(rsi(rise.slice().reverse()), 0);
   assert.equal(rsi(Array(30).fill(10)), 50);
   assert.equal(rsi([1, 2, 3]), null);
+});
+
+test('ADR20: Qullamaggie high/low formula', () => {
+  const highs = Array.from({ length: 20 }, (_, i) => 102 + i);
+  const lows = highs.map((h) => h / 1.05);
+  assert.equal(adr(highs, lows), 5);
 });
 
 test('technicals: returns, breakout, streak', () => {
@@ -113,15 +119,19 @@ test('insights: breadth, participation, sectors', () => {
 });
 
 const rows = [
-  { s: 'AAA', p: 50, c: 6, rv: 3, m: 5e9, av: 2e6, sec: 'Tech', rsi: 60, r1m: 8, gap: 4, sig: ['unusual-volume', 'uptrend', 'gap-up'] },
-  { s: 'BBB', p: 20, c: -7, rv: 1, m: 3e9, av: 1e6, sec: 'Energy', rsi: 25, r1m: -12, gap: -5, sig: ['oversold', 'downtrend', 'gap-down'] },
-  { s: 'CCC', p: 300, c: 2, rv: 2.5, m: 4e11, av: 5e6, sec: 'Tech', rsi: 55, r1m: 3, gap: 0, sig: ['unusual-volume', 'uptrend'] },
-  { s: 'DDD', p: 3, c: 9, rv: 0.5, m: 1e8, av: 5e4, sec: 'Health', rsi: null, r1m: null, gap: 1, sig: [] },
+  { s: 'AAA', p: 50, c: 6, adr: 6.2, rv: 3, m: 5e9, av: 2e6, sec: 'Tech', rsi: 60, r1m: 8, gap: 4, sig: ['unusual-volume', 'uptrend', 'gap-up'] },
+  { s: 'BBB', p: 20, c: -7, adr: 8.1, rv: 1, m: 3e9, av: 1e6, sec: 'Energy', rsi: 25, r1m: -12, gap: -5, sig: ['oversold', 'downtrend', 'gap-down'] },
+  { s: 'CCC', p: 300, c: 2, adr: 2.8, rv: 2.5, m: 4e11, av: 5e6, sec: 'Tech', rsi: 55, r1m: 3, gap: 0, sig: ['unusual-volume', 'uptrend'] },
+  { s: 'DDD', p: 3, c: 9, adr: null, rv: 0.5, m: 1e8, av: 5e4, sec: 'Health', rsi: null, r1m: null, gap: 1, sig: [] },
 ];
 
 test('ideas: gainers largest first, losers smallest first', () => {
   assert.deepEqual(applyScreen(rows, { idea: 'gainers' }).map((r) => r.s), ['DDD', 'AAA', 'CCC']);
   assert.deepEqual(applyScreen(rows, { idea: 'losers' }).map((r) => r.s), ['BBB']);
+});
+
+test('ADR filter keeps only stocks at or above the requested ADR', () => {
+  assert.deepEqual(applyScreen(rows, { idea: 'all', adrMin: 5 }).map((r) => r.s), ['BBB', 'AAA']);
 });
 
 test('ideas: unusual volume, uptrend, oversold, gaps', () => {

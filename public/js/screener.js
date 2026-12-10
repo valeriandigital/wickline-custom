@@ -40,7 +40,7 @@ const VOLS = [[0, t('sc.anyVolume')], [1e5, t('sc.volPerDay', { v: '100K' })], [
   [1e6, t('sc.volPerDay', { v: '1M' })], [5e6, t('sc.volPerDay', { v: '5M' })]];
 
 const COLUMNS = [
-  ['s', t('common.symbol')], ['p', t('common.price')], ['c', t('common.changePct')], ['rv', t('sc.col.relVol')], ['v', t('common.volume')],
+  ['s', t('common.symbol')], ['p', t('common.price')], ['c', t('common.changePct')], ['adr', 'ADR'], ['rv', t('sc.col.relVol')], ['v', t('common.volume')],
   ['m', t('sc.col.mktCap')], ['d50', t('sc.col.vs50')], ['d200', t('sc.col.vs200')], ['h52', t('sc.col.from52h')], ['rsi', 'RSI'],
   ['r1m', t('sc.col.r1m')], ['sig', t('sc.col.signals')],
 ];
@@ -79,12 +79,13 @@ function tag(r, id) {
  * Rows that pass an idea and the filters, sorted. Exported for tests. fx: dollars per unit of the
  * market caps' currency (the size filter is in dollars); null when unknown, which skips that filter.
  */
-export function applyScreen(rows, { idea = 'gainers', cap = 0, vol = 0, sector = '', priceMin = 0, fx = 1 } = {}, sort = null) {
+export function applyScreen(rows, { idea = 'gainers', cap = 0, vol = 0, adrMin = 0, sector = '', priceMin = 0, fx = 1 } = {}, sort = null) {
   const def = IDEAS.find((x) => x.id === idea) || IDEAS[0];
   const [key, dir] = sort || def.sort;
   const val = (r) => (key === 'gapAbs' ? Math.abs(r.gap ?? 0) : key === 'sig' ? r.sig.length : r[key]);
   return rows
-    .filter((r) => (!cap || fx == null || (r.m || 0) * fx >= cap) && ((r.av ?? r.v) || 0) >= vol && (!sector || r.sec === sector) && (r.p || 0) >= priceMin && def.filter(r))
+    .filter((r) => (!cap || fx == null || (r.m || 0) * fx >= cap) && ((r.av ?? r.v) || 0) >= vol
+      && (!adrMin || (r.adr != null && r.adr >= adrMin)) && (!sector || r.sec === sector) && (r.p || 0) >= priceMin && def.filter(r))
     .sort((a, b) => {
       const x = val(a), y = val(b);
       if (x == null && y == null) return 0;
@@ -109,7 +110,7 @@ export class Screener {
     this.all = [];
     this.limit = ROWS; // rows drawn; "Show all" lifts it until the market or idea changes
     const saved = store.get('screener', {});
-    this.state = { market: 'us', idea: 'gainers', cap: 2e9, vol: 5e5, sector: '', priceMin: 0, ...saved };
+    this.state = { market: 'us', idea: 'gainers', cap: 2e9, vol: 5e5, adrMin: 0, sector: '', priceMin: 0, ...saved };
     if (!MARKETS.some(([k]) => k === this.state.market)) this.state.market = 'us';
     this.sort = null; // column clicked by the user (else the idea's own order)
 
@@ -189,7 +190,7 @@ export class Screener {
     }
     if (!this.isOpen) return;
     // Faster while the trend metrics are still being calculated.
-    const busy = this.data && this.data.tech.done < this.data.tech.total;
+    const busy = this.data && (this.data.tech.done < this.data.tech.total || (this.data.adr && this.data.adr.done < this.data.adr.total));
     this.timer = setTimeout(() => this.load(), busy ? 15000 : 60000);
   }
 
@@ -302,6 +303,7 @@ export class Screener {
         }
         case 'p': return `<td>${r.p != null ? r.p.toLocaleString(locale, { maximumFractionDigits: r.p < 1 ? 4 : 2, minimumFractionDigits: 2 }) : '—'}</td>`;
         case 'c': case 'd50': case 'd200': case 'h52': case 'r1m': return `<td class="${cls(r[key])}">${pct(r[key])}</td>`;
+        case 'adr': return `<td>${r.adr != null ? `${fixed(r.adr, 1)}%` : '—'}</td>`;
         case 'rv': return `<td class="${r.rv >= 2 ? 'hot' : ''}">${r.rv != null ? `${fixed(r.rv, 2)}×` : '—'}</td>`;
         case 'v': return `<td>${r.v != null ? formatVolume(r.v) : '—'}</td>`;
         case 'm': return `<td>${fmtCap(r.m, capCur)}</td>`;
@@ -316,7 +318,10 @@ export class Screener {
     const scroll = oldWrap?.scrollTop || 0;
     const focused = !!oldWrap && document.activeElement === oldWrap;
     const updated = instantText(d.updated, appZone(), locale, true);
-    const techNote = d.tech.done < d.tech.total ? ` · ${t('sc.calcTrends', { done: d.tech.done.toLocaleString(locale), total: d.tech.total.toLocaleString(locale) })}` : '';
+    const progress = [];
+    if (d.tech.done < d.tech.total) progress.push(t('sc.calcTrends', { done: d.tech.done.toLocaleString(locale), total: d.tech.total.toLocaleString(locale) }));
+    if (d.adr && d.adr.done < d.adr.total) progress.push(`ADR ${d.adr.done.toLocaleString(locale)}/${d.adr.total.toLocaleString(locale)}`);
+    const techNote = progress.length ? ` · ${progress.join(' · ')}` : '';
     const count = all.length > this.shown.length
       ? `${t('sc.matchesCapped', { n: all.length.toLocaleString(locale), max: this.shown.length })} <button class="sc-stat link" data-more>${t('sc.showAll')}</button>`
       : t('sc.matches', { n: all.length.toLocaleString(locale) });
@@ -340,6 +345,7 @@ export class Screener {
         <select class="select" data-f="market" aria-label="${esc(t('hm.market'))}" title="${esc(t('hm.market'))}">${MARKETS.map(([k, name]) => `<option value="${k}"${k === st.market ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
         <select class="select" data-f="cap" aria-label="${esc(t('sc.capLabel'))}">${option(CAPS, st.cap)}</select>
         <select class="select" data-f="vol" aria-label="${esc(t('sc.volLabel'))}">${option(VOLS, st.vol)}</select>
+        <label class="sc-price">ADR ≥ <input type="number" min="0" step="0.5" data-f="adrMin" value="${st.adrMin || ''}" placeholder="0"></label>
         <select class="select" data-f="sector" aria-label="${esc(t('sc.sectorLabel'))}"><option value="">${t('sc.allSectors')}</option>${sectors.map((s) => `<option value="${esc(s)}"${s === st.sector ? ' selected' : ''}>${esc(sectorName(s))}</option>`).join('')}</select>
         <label class="sc-price">${t('sc.priceMin')} <input type="number" min="0" step="1" data-f="priceMin" value="${st.priceMin || ''}" placeholder="0"></label>
         <span class="muted sc-count">${count}</span>

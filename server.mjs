@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { fetchUsList } from './lib/market-lists.mjs';
 import { cleanSpikes, fixFxDailyCloses, fixFxIntradayBars, isStaleHistory, spliceFreshTail } from './lib/clean-bars.mjs';
-import { technicals, buildRow, insights } from './lib/screener.mjs';
+import { adr, technicals, buildRow, insights } from './lib/screener.mjs';
 import { parseFeed, buildNameIndex, buildStories, rankStories, CRYPTO } from './lib/news.mjs';
 import { parseFomc, shapeEcon, shapeEarnings } from './lib/calendar.mjs';
 import { MARKETS, MARKET_ORDER, FX_FALLBACK, usCountries, quoteCapUsd, shapeIntlEarnings, shapeListings, mergeMarkets } from './lib/markets.mjs';
@@ -741,6 +741,8 @@ async function screenerQuotes(market, symbols) {
 
 const techCache = new Map(); // symbol -> { t, tech }
 const techJobs = new Map(); // market -> its running job (each market's metrics fill in on their own)
+const adrCache = new Map(); // symbol -> { t, adr }; short daily history for the rest of the screener universe
+const adrJobs = new Map();
 function refreshTechnicals(market, symbols) {
   if (techJobs.has(market)) return;
   const stale = symbols.filter((sym) => !(techCache.get(sym)?.t > Date.now() - TECH_TTL));
@@ -753,13 +755,38 @@ function refreshTechnicals(market, symbols) {
         });
         if (!r.ok) continue;
         for (const x of (await r.json()).spark?.result || []) {
-          const closes = x.response?.[0]?.indicators?.quote?.[0]?.close || [];
-          techCache.set(x.symbol, { t: Date.now(), tech: technicals(closes) });
+          const q = x.response?.[0]?.indicators?.quote?.[0] || {};
+          const tech = technicals(q.close || [], q.high || [], q.low || []);
+          techCache.set(x.symbol, { t: Date.now(), tech });
+          adrCache.set(x.symbol, { t: Date.now(), adr: tech?.adr ?? null });
         }
         return;
       } catch { /* try the other host */ }
     }
   }).finally(() => { techJobs.delete(market); }));
+}
+
+/** ADR for symbols outside TECH_SIZE: short daily history only, so the screener stays light. */
+function refreshAdr(market, symbols) {
+  if (!symbols.length || adrJobs.has(market)) return;
+  const stale = symbols.filter((sym) => !(adrCache.get(sym)?.t > Date.now() - TECH_TTL));
+  if (!stale.length) return;
+  adrJobs.set(market, mapLimit(chunks(stale, 20), 2, async (batch) => {
+    for (const host of YAHOO_HOSTS) {
+      try {
+        const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(batch.join(','))}&range=1mo&interval=1d`, {
+          headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
+        });
+        if (!r.ok) continue;
+        for (const x of (await r.json()).spark?.result || []) {
+          const q = x.response?.[0]?.indicators?.quote?.[0] || {};
+          adrCache.set(x.symbol, { t: Date.now(), adr: adr(q.high || [], q.low || []) });
+        }
+        return;
+      } catch { /* try the other host */ }
+    }
+    for (const sym of batch) if (!adrCache.has(sym)) adrCache.set(sym, { t: Date.now(), adr: null });
+  }).finally(() => { adrJobs.delete(market); }));
 }
 
 /** The screener's markets: 'us' (Nasdaq's full list), or a stock market of the heatmap (its largest companies). */
@@ -781,10 +808,12 @@ async function screener(market = 'us') {
   }
   const symbols = top.map((r) => r.s);
   refreshTechnicals(market, symbols.slice(0, TECH_SIZE));
+  refreshAdr(market, symbols.slice(TECH_SIZE));
   const quotes = await screenerQuotes(market, symbols);
   const now = Date.now() / 1000;
   const rows = top.map((b) => {
     const row = buildRow(b, quotes.map.get(b.s), techCache.get(b.s)?.tech, now);
+    if (row.adr == null) row.adr = adrCache.get(b.s)?.adr ?? null;
     if (market !== 'us' && b.n) row.n = b.n; // the list's full names (Yahoo's short ones abroad are often cut or in capitals)
     return row;
   });
@@ -797,6 +826,7 @@ async function screener(market = 'us') {
     ...money,
     limited: !quotes.ok, // only the basic list data (Yahoo's quote data was unavailable)
     tech: { done: symbols.slice(0, techTotal).filter((sym) => techCache.has(sym)).length, total: techTotal },
+    adr: { done: symbols.filter((sym) => adrCache.has(sym)).length, total: symbols.length },
     insights: info,
     rows,
   }));
