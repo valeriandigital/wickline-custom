@@ -1827,6 +1827,7 @@ export class ChartView {
     this.barInspector?.cancel();
     const gen = ++this.loadGen;
     this.pauseReplay();
+    const replayClock = this.replay?.clock ?? null;
     this.feed?.close();
     this.feed = null;
     if (settings.view === this) closeSettings();
@@ -1867,6 +1868,8 @@ export class ChartView {
           bars = older.concat(bars);
         }
       }
+      const replayAsk = this.replay && replayClock != null && f.pendingAsk
+        && bars[0].time - (this.meta.tzOffset || 0) + tf.sec > replayClock ? f.pendingAsk : null;
       this.bars = bars;
       if (this.replay) { this.resumeReplayOn(bars); if (this.replay) this.replay.more = !!windowMore; }
       this.feed = f;
@@ -1890,6 +1893,15 @@ export class ChartView {
         status: (s) => { if (this.feed === f) this.setStatus(s); },
         extended: (x) => { if (this.feed === f) this.setExtended(x); },
       });
+      if (replayAsk) {
+        this.askHistory(replayAsk, {
+          resume: () => {
+            if (!this.replay || this.state.tf !== tf.id) return;
+            this.replay.clock = replayClock;
+            this.load();
+          },
+        });
+      }
     } catch (e) {
       if (gen !== this.loadGen) return;
       f.close();
