@@ -277,16 +277,17 @@ export class TradingHud {
     const today = dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
     const calendar = this.events.find((e) => dayNumber(e.date) >= today) || null;
     const quote = this.snapshotEarning();
-    if (calendar && quote && calendar.date === quote.date) {
-      return {
-        ...calendar,
-        when: calendar.when && calendar.when !== 'tbd' ? calendar.when : quote.when,
-        estimated: quote.estimated,
-      };
+    if (quote && dayNumber(quote.date) >= today) {
+      if (calendar?.date === quote.date) {
+        return {
+          ...calendar,
+          when: calendar.when && calendar.when !== 'tbd' ? calendar.when : quote.when,
+          estimated: quote.estimated,
+        };
+      }
+      return quote;
     }
-    return [calendar, quote]
-      .filter((e) => e && dayNumber(e.date) >= today)
-      .sort((a, b) => dayNumber(a.date) - dayNumber(b.date))[0] || null;
+    return calendar;
   }
 
   renderHud() {
