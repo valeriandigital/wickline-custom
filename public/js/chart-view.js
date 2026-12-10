@@ -1084,7 +1084,7 @@ export class ChartView {
       const opts = {
         color: plotColor(inst, plot),
         priceLineVisible: false,
-        lastValueVisible: !def.scale && !def.hideLastValue && plot.type !== 'dots',
+        lastValueVisible: def.category !== 'Moving averages' && !def.scale && !def.hideLastValue && plot.type !== 'dots',
         priceFormat: this.indicatorFormat(def),
       };
       if (def.scale) opts.priceScaleId = def.scale;
@@ -1092,7 +1092,7 @@ export class ChartView {
       if (plot.type === 'histogram') {
         api = c.addSeries(LWC.HistogramSeries, opts, paneIndex);
       } else {
-        const lineOpts = { ...opts, lineWidth: plot.width ?? 2, crosshairMarkerRadius: 3 };
+        const lineOpts = { ...opts, lineWidth: def.script ? (plot.width ?? 1) : 1, crosshairMarkerRadius: 2, crosshairMarkerBorderWidth: 1 };
         if (plot.type === 'dots') Object.assign(lineOpts, { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 2, crosshairMarkerVisible: false });
         if (plot.type === 'step') lineOpts.lineType = LWC.LineType.WithSteps;
         api = c.addSeries(LWC.LineSeries, lineOpts, paneIndex);
