@@ -388,9 +388,15 @@ body.popout .hide-popout { display: none; }
   border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; text-shadow: none;
 }
 .earnings-pop[hidden] { display: none; }
-.earnings-pop-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.earnings-pop-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.earnings-pop-title > span { display: flex; align-items: center; gap: 6px; }
 .earnings-pop-title b { color: var(--text-strong); }
 .earnings-pop-time { color: var(--muted); font-size: 11px; }
+.earnings-pop-close {
+  width: 20px; height: 20px; display: grid; place-items: center; padding: 0;
+  color: var(--muted); border-radius: 4px; font-size: 17px; line-height: 1;
+}
+.earnings-pop-close:hover { color: var(--text-strong); background: var(--panel-2); }
 .earnings-pop-row { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; }
 .earnings-pop-row span:first-child { color: var(--muted); }
 .earnings-pop .up { color: var(--up); }

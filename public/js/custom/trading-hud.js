@@ -1,8 +1,8 @@
-import * as LWC from '../../vendor/lightweight-charts.mjs';
 import { apiUrl, dataMode } from '../env.js';
 import { esc } from '../util.js';
 import { locale } from '../i18n.js';
 import { tradingSettings } from './trading-settings.js';
+import { EarningsEvents } from './earnings-events.js';
 
 const DAY = 86400;
 const SNAPSHOT_TTL = 60000;
@@ -74,18 +74,6 @@ async function earningsRange(symbol, fromDay, toDay) {
   });
 }
 
-function reactionIndex(bars, event) {
-  const target = dayNumber(event.date);
-  let lo = 0, hi = bars.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const d = barDay(bars[mid]);
-    const before = event.when === 'amc' ? d <= target : d < target;
-    if (before) lo = mid + 1; else hi = mid;
-  }
-  return lo < bars.length ? lo : -1;
-}
-
 export class TradingHud {
   constructor(view) {
     this.view = view;
@@ -93,9 +81,9 @@ export class TradingHud {
     this.symbol = null;
     this.snapshot = null;
     this.events = [];
-    this.markerApi = null;
-    this.markerEvents = new Map();
+    this.earnings = new EarningsEvents(view);
     this.hoveredMarker = null;
+    this.openEventId = null;
 
     this.el = document.createElement('div');
     this.el.className = 'trading-hud';
@@ -114,6 +102,7 @@ export class TradingHud {
       this.openEvent(this.nextEarning, { x: r.left - host.left, y: r.bottom - host.top });
     });
     this.pop.addEventListener('click', (e) => {
+      if (e.target.closest('[data-earnings-close]')) { this.closePopover(); return; }
       if (!e.target.closest('[data-open-news]')) return;
       this.closePopover();
       view.hooks.onOpenNews?.(view);
@@ -125,8 +114,9 @@ export class TradingHud {
     };
     this.onClick = (param) => {
       const id = param?.hoveredObjectId;
-      const event = typeof id === 'string' ? this.markerEvents.get(id) : null;
-      if (event) this.openEvent(event, param.point);
+      const event = typeof id === 'string' ? this.earnings.event(id) : null;
+      if (event) this.toggleEvent(event, param.point);
+      else this.closePopover();
     };
     view.chart.subscribeCrosshairMove(this.onMove);
     view.chart.subscribeClick(this.onClick);
@@ -135,9 +125,9 @@ export class TradingHud {
   isMarkerHovered() { return !!this.hoveredMarker; }
 
   setMainSeries(series) {
-    try { this.markerApi?.detach(); } catch { /* series already gone */ }
-    this.markerApi = null;
-    if (series && tradingSettings.earningsEvents) this.markerApi = LWC.createSeriesMarkers(series, []);
+    try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* series already gone */ }
+    this.mainSeries = series || null;
+    if (this.mainSeries) this.mainSeries.attachPrimitive(this.earnings);
     this.applyMarkers();
   }
 
@@ -145,7 +135,7 @@ export class TradingHud {
     this.gen++;
     this.hoveredMarker = null;
     this.closePopover();
-    this.markerApi?.setMarkers([]);
+    this.earnings.setEvents([]);
     if (this.symbol && this.symbol !== this.view.ticker) {
       this.symbol = null;
       this.snapshot = null;
@@ -161,8 +151,7 @@ export class TradingHud {
     this.snapshot = null;
     this.events = [];
     this.nextEarning = null;
-    this.markerEvents.clear();
-    this.markerApi?.setMarkers([]);
+    this.earnings.setEvents([]);
     this.el.hidden = true;
     this.closePopover();
   }
@@ -257,32 +246,14 @@ export class TradingHud {
   }
 
   applyMarkers() {
-    if (!this.markerApi || !tradingSettings.earningsEvents || !this.eligible() || this.view.tf.sec > DAY) {
-      this.markerApi?.setMarkers([]);
-      this.markerEvents.clear();
-      return;
-    }
-    const bars = this.view.bars;
-    const lastDay = bars.length ? barDay(bars.at(-1)) : -Infinity;
-    const style = getComputedStyle(document.documentElement);
-    const up = style.getPropertyValue('--up').trim() || '#26a69a';
-    const down = style.getPropertyValue('--down').trim() || '#ef5350';
-    const neutral = style.getPropertyValue('--muted').trim() || '#8a8f98';
-    const markers = [];
-    this.markerEvents.clear();
-    for (const event of this.events) {
-      if (dayNumber(event.date) > lastDay) continue;
-      const i = reactionIndex(bars, event);
-      if (i < 0) continue;
-      const reactionDate = isoDay(barDay(bars[i]));
-      const id = `earnings:${event.date}:${event.when || 'tbc'}`;
-      const color = event.surprise > 0 ? up : event.surprise < 0 ? down : neutral;
-      const item = { ...event, reactionDate };
-      this.markerEvents.set(id, item);
-      markers.push({ id, time: bars[i].time, position: 'belowBar', shape: 'circle', color, text: 'E', size: 1 });
-    }
-    markers.sort((a, b) => a.time - b.time);
-    this.markerApi.setMarkers(markers);
+    this.earnings.setEnabled(tradingSettings.earningsEvents && this.eligible() && this.view.tf.sec <= DAY);
+    this.earnings.setEvents(this.events);
+  }
+
+  toggleEvent(event, point) {
+    const id = this.earnings.id(event);
+    if (!this.pop.hidden && this.openEventId === id) { this.closePopover(); return; }
+    this.openEvent(event, point);
   }
 
   openEvent(event, point) {
@@ -294,8 +265,9 @@ export class TradingHud {
     const eventDay = dayNumber(event.date);
     const reported = event.act != null || event.surprise != null || eventDay < today;
     const recent = reported && eventDay >= today - 7 && eventDay <= today;
+    this.openEventId = this.earnings.id(event);
     this.pop.innerHTML = `
-      <div class="earnings-pop-title"><b>Earnings</b><span class="earnings-pop-time">${esc(whenLabel(event.when))}</span></div>
+      <div class="earnings-pop-title"><b>Earnings</b><span><span class="earnings-pop-time">${esc(whenLabel(event.when))}</span><button type="button" class="earnings-pop-close" data-earnings-close aria-label="Close">×</button></span></div>
       <div class="earnings-pop-row"><span>${reported ? 'Reported' : 'Scheduled'}</span><b>${esc(report)} · ${esc(whenLong(event.when))}</b></div>
       ${reaction ? `<div class="earnings-pop-row"><span>Reaction bar</span><b>${esc(reaction)}</b></div>` : ''}
       <div class="earnings-pop-row"><span>EPS</span><b>${event.act ?? '—'}</b></div>
@@ -305,16 +277,19 @@ export class TradingHud {
     this.pop.hidden = false;
     const w = 250, h = this.pop.offsetHeight || 150;
     const x = Math.max(8, Math.min(this.view.el.clientWidth - w - 8, (point?.x ?? 16) + 8));
-    const y = Math.max(8, Math.min(this.view.el.clientHeight - h - 8, (point?.y ?? 20) + 12));
+    const py = point?.y ?? 20;
+    const y = py > this.view.el.clientHeight / 2
+      ? Math.max(8, py - h - 12)
+      : Math.min(this.view.el.clientHeight - h - 8, py + 12);
     this.pop.style.left = `${x}px`;
     this.pop.style.top = `${y}px`;
   }
 
-  closePopover() { this.pop.hidden = true; }
+  closePopover() { this.pop.hidden = true; this.openEventId = null; }
 
   destroy() {
     this.gen++;
-    try { this.markerApi?.detach(); } catch { /* gone */ }
+    try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* gone */ }
     try { this.view.chart.unsubscribeCrosshairMove(this.onMove); } catch { /* gone */ }
     try { this.view.chart.unsubscribeClick(this.onClick); } catch { /* gone */ }
     this.el.remove();

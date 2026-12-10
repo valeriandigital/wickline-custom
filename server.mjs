@@ -741,8 +741,7 @@ async function screenerQuotes(market, symbols) {
 
 const techCache = new Map(); // symbol -> { t, tech }
 const techJobs = new Map(); // market -> its running job (each market's metrics fill in on their own)
-const adrCache = new Map(); // symbol -> { t, adr }; short daily history for the rest of the screener universe
-const adrJobs = new Map();
+const adrCache = new Map(); // symbol -> { t, adr }; true ADR20 from daily OHLC, loaded only when needed
 function refreshTechnicals(market, symbols) {
   if (techJobs.has(market)) return;
   const stale = symbols.filter((sym) => !(techCache.get(sym)?.t > Date.now() - TECH_TTL));
@@ -755,10 +754,8 @@ function refreshTechnicals(market, symbols) {
         });
         if (!r.ok) continue;
         for (const x of (await r.json()).spark?.result || []) {
-          const q = x.response?.[0]?.indicators?.quote?.[0] || {};
-          const tech = technicals(q.close || [], q.high || [], q.low || []);
-          techCache.set(x.symbol, { t: Date.now(), tech });
-          adrCache.set(x.symbol, { t: Date.now(), adr: tech?.adr ?? null });
+          const closes = x.response?.[0]?.indicators?.quote?.[0]?.close || [];
+          techCache.set(x.symbol, { t: Date.now(), tech: technicals(closes) });
         }
         return;
       } catch { /* try the other host */ }
@@ -766,52 +763,35 @@ function refreshTechnicals(market, symbols) {
   }).finally(() => { techJobs.delete(market); }));
 }
 
-/** ADR for symbols outside TECH_SIZE: short daily history only, so the screener stays light. */
-function refreshAdr(market, symbols) {
-  if (!symbols.length || adrJobs.has(market)) return;
-  const stale = symbols.filter((sym) => !(adrCache.get(sym)?.t > Date.now() - TECH_TTL));
-  if (!stale.length) return;
-  adrJobs.set(market, mapLimit(chunks(stale, 20), 2, async (batch) => {
-    for (const host of YAHOO_HOSTS) {
-      try {
-        const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(batch.join(','))}&range=3mo&interval=1d`, {
-          headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
-        });
-        if (!r.ok) continue;
-        for (const x of (await r.json()).spark?.result || []) {
-          const q = x.response?.[0]?.indicators?.quote?.[0] || {};
-          adrCache.set(x.symbol, { t: Date.now(), adr: adr(q.high || [], q.low || []) });
-        }
-        return;
-      } catch { /* try the other host */ }
-    }
-    for (const sym of batch) if (!adrCache.has(sym)) adrCache.set(sym, { t: Date.now(), adr: null });
-  }).finally(() => { adrJobs.delete(market); }));
-}
-
 const tradingSnapshotCache = new Map();
 
 async function symbolAdr(symbol) {
-  for (const host of YAHOO_HOSTS) {
-    try {
-      const r = await fetch(`https://${host}/v7/finance/spark?symbols=${encodeURIComponent(symbol)}&range=3mo&interval=1d`, {
-        headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
-      });
-      if (!r.ok) continue;
-      const x = (await r.json()).spark?.result?.find((row) => row.symbol === symbol);
-      const q = x?.response?.[0]?.indicators?.quote?.[0] || {};
-      return adr(q.high || [], q.low || []);
-    } catch { /* try the other host */ }
+  const hit = adrCache.get(symbol);
+  if (hit?.t > Date.now() - TECH_TTL) return hit.adr;
+  try {
+    const q = new URLSearchParams({ range: '3mo', interval: '1d', includePrePost: 'false' });
+    const json = await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${q}`, TECH_TTL);
+    const quote = json?.chart?.result?.[0]?.indicators?.quote?.[0] || {};
+    const value = adr(quote.high || [], quote.low || []);
+    adrCache.set(symbol, { t: Date.now(), adr: value });
+    return value;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+async function tradingAdr(symbols) {
+  const unique = [...new Set(symbols)].slice(0, 50);
+  const values = {};
+  await mapLimit(unique, 4, async (symbol) => { values[symbol] = await symbolAdr(symbol); });
+  return { values };
 }
 
 async function tradingSnapshot(symbol) {
   const hit = tradingSnapshotCache.get(symbol);
   if (hit && Date.now() - hit.t < 60000) return hit.body;
 
-  const adrHit = adrCache.get(symbol);
-  let adrValue = adrHit?.t > Date.now() - TECH_TTL ? adrHit.adr : null;
+  let adrValue = adrCache.get(symbol)?.t > Date.now() - TECH_TTL ? adrCache.get(symbol).adr : null;
   const [quoteRes, adrRes] = await Promise.allSettled([
     yahooQuoteBatch([symbol]),
     adrValue == null ? symbolAdr(symbol) : Promise.resolve(adrValue),
@@ -852,12 +832,12 @@ async function screener(market = 'us') {
   }
   const symbols = top.map((r) => r.s);
   refreshTechnicals(market, symbols.slice(0, TECH_SIZE));
-  refreshAdr(market, symbols.slice(TECH_SIZE));
   const quotes = await screenerQuotes(market, symbols);
   const now = Date.now() / 1000;
   const rows = top.map((b) => {
     const row = buildRow(b, quotes.map.get(b.s), techCache.get(b.s)?.tech, now);
-    if (row.adr == null) row.adr = adrCache.get(b.s)?.adr ?? null;
+    const cachedAdr = adrCache.get(b.s);
+    row.adr = cachedAdr?.t > Date.now() - TECH_TTL ? cachedAdr.adr : null;
     if (market !== 'us' && b.n) row.n = b.n; // the list's full names (Yahoo's short ones abroad are often cut or in capitals)
     return row;
   });
@@ -870,7 +850,6 @@ async function screener(market = 'us') {
     ...money,
     limited: !quotes.ok, // only the basic list data (Yahoo's quote data was unavailable)
     tech: { done: symbols.slice(0, techTotal).filter((sym) => techCache.has(sym)).length, total: techTotal },
-    adr: { done: symbols.filter((sym) => adrCache.has(sym)).length, total: symbols.length },
     insights: info,
     rows,
   }));
@@ -1451,6 +1430,13 @@ async function handleApi(url, req, res) {
       const symbol = (p.get('symbol') || '').trim().toUpperCase();
       if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) return sendJson(res, 400, { error: 'bad symbol' });
       return sendJson(res, 200, await tradingSnapshot(symbol));
+    }
+    if (url.pathname === '/api/trading/adr') {
+      const symbols = (p.get('symbols') || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+      if (!symbols.length || symbols.length > 50 || symbols.some((s) => !/^[A-Z0-9.\-]{1,12}$/.test(s))) {
+        return sendJson(res, 400, { error: 'bad symbols' });
+      }
+      return sendJson(res, 200, await tradingAdr(symbols));
     }
     if (url.pathname === '/api/trading/earnings') {
       const symbol = (p.get('symbol') || '').trim().toUpperCase();

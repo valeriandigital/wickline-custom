@@ -24,6 +24,12 @@ test('ADR20: Qullamaggie high/low formula', () => {
   assert.equal(adr(highs, lows), 5);
 });
 
+test('technicals stay independent of ADR OHLC data', () => {
+  const closes = Array.from({ length: 220 }, (_, i) => 100 + i * 0.1);
+  const t = technicals(closes);
+  assert.ok(t && !Object.hasOwn(t, 'adr'));
+});
+
 test('technicals: returns, breakout, streak', () => {
   const closes = Array.from({ length: 260 }, (_, i) => 100 + i * 0.1);
   closes.push(150); // jumps above the last 20 days' range
