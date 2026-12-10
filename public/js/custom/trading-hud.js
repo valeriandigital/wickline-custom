@@ -99,7 +99,7 @@ export class TradingHud {
       const b = e.target.closest('[data-earnings]');
       if (!b || !this.nextEarning) return;
       const r = b.getBoundingClientRect(), host = view.el.getBoundingClientRect();
-      this.openEvent(this.nextEarning, { x: r.left - host.left, y: r.bottom - host.top });
+      this.toggleEvent(this.nextEarning, { x: r.left - host.left, y: r.bottom - host.top });
     });
     this.pop.addEventListener('click', (e) => {
       if (e.target.closest('[data-earnings-close]')) { this.closePopover(); return; }
