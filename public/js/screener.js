@@ -198,7 +198,7 @@ export class Screener {
     }
     if (!this.isOpen) return;
     // Faster while the trend metrics are still being calculated.
-    const busy = this.data && (this.data.tech.done < this.data.tech.total || (this.data.adr && this.data.adr.done < this.data.adr.total));
+    const busy = this.data && this.data.tech.done < this.data.tech.total;
     this.timer = setTimeout(() => this.load(), busy ? 15000 : 60000);
   }
 
