@@ -9,12 +9,21 @@ const SNAPSHOT_TTL = 60000;
 const AUX_LOAD_DELAY = 250;
 const HUD_LIVE_MS = 500;
 const CACHE_LIMIT = 200;
+const EARNINGS_LOOKAHEAD_DAYS = 120;
+const EARNINGS_MAX_RANGE_DAYS = 20 * 366;
 const snapshotCache = new Map();
 const earningsCache = new Map();
 
 const dayNumber = (date) => Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
 const isoDay = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
 const barDay = (bar) => Math.floor(bar.time / DAY);
+function earningsWindow(firstBar, today) {
+  const toDay = today + EARNINGS_LOOKAHEAD_DAYS;
+  return {
+    fromDay: Math.max(barDay(firstBar), toDay - EARNINGS_MAX_RANGE_DAYS),
+    toDay,
+  };
+}
 const pct = (v) => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : '—';
 
 function cachePut(map, key, value) {
@@ -110,6 +119,7 @@ export class TradingHud {
     this.snapshot = null;
     this.events = [];
     this.earnings = new EarningsEvents(view);
+    this.earningsAttached = false;
     this.hoveredMarker = null;
     this.openEventId = null;
     this.mainSeries = null;
@@ -156,9 +166,15 @@ export class TradingHud {
   isMarkerHovered() { return !!this.hoveredMarker; }
 
   setMainSeries(series) {
-    try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* series already gone */ }
+    if (this.earningsAttached) {
+      try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* series already gone */ }
+    }
     this.mainSeries = series || null;
-    if (this.mainSeries) this.mainSeries.attachPrimitive(this.earnings);
+    this.earningsAttached = false;
+    if (this.mainSeries && tradingSettings.earningsEvents) {
+      this.mainSeries.attachPrimitive(this.earnings);
+      this.earningsAttached = true;
+    }
     this.applyMarkers();
   }
 
@@ -203,8 +219,7 @@ export class TradingHud {
     const first = this.view.bars[0], last = this.view.lastBar;
     if (!first || !last) return;
     const today = Math.floor(Date.now() / 86400000);
-    const fromDay = Math.max(barDay(first), today - 20 * 366);
-    const toDay = today + 120;
+    const { fromDay, toDay } = earningsWindow(first, today);
 
     // Chart rendering is already complete. Avoid starting auxiliary Yahoo work for symbols
     // the user only flicks through while scanning a list.
@@ -229,8 +244,8 @@ export class TradingHud {
     const gen = this.gen;
     const symbol = this.view.ticker;
     const today = Math.floor(Date.now() / 86400000);
-    const fromDay = Math.max(barDay(this.view.bars[0]), today - 20 * 366);
-    const events = await earningsRange(symbol, fromDay, today + 120).catch(() => null);
+    const { fromDay, toDay } = earningsWindow(this.view.bars[0], today);
+    const events = await earningsRange(symbol, fromDay, toDay).catch(() => null);
     if (!events || gen !== this.gen || symbol !== this.view.ticker) return;
     this.events = events;
     this.renderHud();
@@ -368,7 +383,9 @@ export class TradingHud {
 
   destroy() {
     this.gen++;
-    try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* gone */ }
+    if (this.earningsAttached) {
+      try { this.mainSeries?.detachPrimitive(this.earnings); } catch { /* gone */ }
+    }
     try { this.view.chart.unsubscribeCrosshairMove(this.onMove); } catch { /* gone */ }
     try { this.view.chart.unsubscribeClick(this.onClick); } catch { /* gone */ }
     this.el.remove();

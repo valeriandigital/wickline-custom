@@ -114,17 +114,12 @@ export class EarningsEvents {
 
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
       const y = mediaSize.height - 13;
-      ctx.font = '700 10px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif';
+      ctx.font = '600 10px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (const item of visible) {
         const x = Math.round(item.x);
-        const color = item.event.surprise > 0 ? UP : item.event.surprise < 0 ? DOWN : NEUTRAL;
-        ctx.beginPath();
-        ctx.arc(x, y, 8, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.fill();
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = item.event.surprise > 0 ? UP : item.event.surprise < 0 ? DOWN : NEUTRAL;
         ctx.fillText('E', x, y + 0.5);
         this.hits.push({ x, y, id: item.id });
       }
