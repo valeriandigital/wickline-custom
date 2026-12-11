@@ -175,6 +175,15 @@ export class MarketBrowser {
     }
   }
 
+  /** Symbol before/after the active row without changing the list. */
+  peek(dir) {
+    const n = this.view.length;
+    if (!n) return null;
+    const i = this.view.findIndex((r) => r.full === this.active);
+    const j = i < 0 ? (dir > 0 ? 0 : n - 1) : i + dir;
+    return j >= 0 && j < n ? this.view[j].full : null;
+  }
+
   /**
    * ↑ ↓: highlights the row before or after the highlighted one (the first or last when none is),
    * scrolls it into view and returns its symbol; null at either end.

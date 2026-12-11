@@ -73,6 +73,15 @@ export class QuoteList {
     this.render();
   }
 
+  /** Symbol before/after the active visible row without changing the list. */
+  peek(dir) {
+    const rows = [...this.el.querySelectorAll('.wl-row:not([hidden])')];
+    if (!rows.length) return null;
+    const i = rows.findIndex((r) => r.dataset.sym === this.active);
+    const j = i < 0 ? (dir > 0 ? 0 : rows.length - 1) : i + dir;
+    return j >= 0 && j < rows.length ? rows[j].dataset.sym : null;
+  }
+
   /**
    * ↑ ↓: highlights the visible row before or after the highlighted one (the first or last when
    * none is), keeps it in view and returns its symbol; null at either end.

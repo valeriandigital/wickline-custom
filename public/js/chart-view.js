@@ -1522,10 +1522,11 @@ export class ChartView {
 
   // --- public actions (called by the app shell) ----------------------------------------
   setSymbol(full) {
-    if (full === this.state.symbol) return;
+    if (full === this.state.symbol) return Promise.resolve();
     this.state.symbol = full;
-    this.load();
+    const loaded = this.load();
     this.hooks.onSymbol?.(this, full);
+    return loaded;
   }
 
   /** Right edge of the current view, kept by real time rather than bar index across timeframes. */

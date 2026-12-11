@@ -2,7 +2,7 @@
 // (watchlist, markets, alerts), search, indicators dialog, script editor, pop-out windows
 // and keyboard shortcuts. Each chart is a ChartView.
 
-import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours } from './datafeed.js';
+import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours, prefetchYahooChart } from './datafeed.js';
 import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
 import { INDICATORS, CATEGORIES, categoryLabel } from './indicators.js';
@@ -1367,7 +1367,7 @@ const saveCollapsed = () => {
   saveWatchlists();
 };
 const watchlistList = new QuoteList($('#wl-rows'), {
-  onSelect: (full) => activeView?.setSymbol(full),
+  onSelect: (full) => selectListSymbol('watchlist', full),
   onRemove: (full) => setWatchlist(watchSymbols.filter((s) => s !== full)),
   onMove: (from, to) => setWatchlist(moveEntry(watchSymbols, from, to)),
   sections: {
@@ -1404,7 +1404,7 @@ function setWatchlist(list) {
 
 // Markets: complete markets (every US stock and ETF, every crypto pair), curated lists, screeners.
 const marketsList = new MarketBrowser($('#mk-rows'), $('#mk-count'), {
-  onSelect: (full) => activeView?.setSymbol(full),
+  onSelect: (full) => selectListSymbol('markets', full),
   onStar: (full) => {
     const on = watchSymbols.includes(full);
     setWatchlist(on ? watchSymbols.filter((s) => s !== full) : [...watchSymbols, full]);
@@ -1590,6 +1590,33 @@ const listOf = (el) => {
 document.addEventListener('pointerdown', (e) => { keyList = listOf(e.target); }, true);
 document.addEventListener('focusin', (e) => { const which = listOf(e.target); if (which) keyList = which; });
 let stepTimer;
+let listPrefetchSeq = 0;
+
+/**
+ * Opens a symbol from Watchlist/Markets, then warms only the next row after the current chart has
+ * finished loading. This speeds sequential scanning without competing with the chart being viewed.
+ */
+function selectListSymbol(which, full) {
+  keyList = which;
+  const v = activeView;
+  if (!v) return;
+  const tf = v.tf;
+  const loaded = v.setSymbol(full);
+  const seq = ++listPrefetchSeq;
+  Promise.resolve(loaded).then(() => {
+    if (seq !== listPrefetchSeq || activeView !== v || v.state.symbol !== full || v.replay || v.tf.id !== tf.id) return;
+    const list = which === 'markets' ? marketsList : watchlistList;
+    const next = list.peek(1);
+    if (!next) return;
+    const warm = () => {
+      if (seq !== listPrefetchSeq || activeView !== v || v.state.symbol !== full || v.replay || v.tf.id !== tf.id) return;
+      prefetchYahooChart(next, tf).catch(() => {});
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, { timeout: 500 });
+    else setTimeout(warm, 50);
+  }).catch(() => {});
+}
+
 /** Moves the highlight one row (dir ±1) and opens that symbol like a click; false when no list is in play. */
 function stepList(dir, repeat) {
   const list = keyList === 'markets' ? marketsList : keyList === 'watchlist' ? watchlistList : null;
@@ -1806,7 +1833,11 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (isTyping(e) || anyModal() || confirmOpen() || !activeView) return;
-  // ↑ ↓ after clicking the watchlist or Markets: the previous / next symbol there (#58).
+  // Watchlist / Markets navigation. Space matches TC2000 and TradingView; both previous-symbol
+  // conventions are accepted (Ctrl+Space in TC2000, Shift+Space in TradingView).
+  if (e.code === 'Space' && !e.altKey && !e.metaKey && (!e.ctrlKey || !e.shiftKey)
+    && stepList((e.ctrlKey || e.shiftKey) ? -1 : 1, e.repeat)) { e.preventDefault(); return; }
+  // ↑ ↓ keep their existing list navigation too.
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
     && stepList(e.key === 'ArrowDown' ? 1 : -1, e.repeat)) { e.preventDefault(); return; }
   // Drawings: delete, duplicate Ctrl+D, undo Ctrl+Z, redo Ctrl+Y or Ctrl+Shift+Z (Cmd on a Mac); see js/key-actions.js.

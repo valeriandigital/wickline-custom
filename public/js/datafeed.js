@@ -631,10 +631,7 @@ function yahooInitialPut(key, data) {
   trimYahooInitialCache();
 }
 
-async function yahooInitialLoad(key, load) {
-  const hit = yahooInitialGet(key);
-  if (hit) return { data: hit, cached: true };
-
+function yahooInitialFetch(key, load) {
   let pending = yahooInitialPending.get(key);
   if (!pending) {
     pending = load().then((fresh) => {
@@ -643,8 +640,14 @@ async function yahooInitialLoad(key, load) {
     }).finally(() => yahooInitialPending.delete(key));
     yahooInitialPending.set(key, pending);
   }
+  return pending;
+}
 
-  const fresh = await pending;
+async function yahooInitialLoad(key, load) {
+  const hit = yahooInitialGet(key);
+  if (hit) return { data: hit, cached: true };
+
+  const fresh = await yahooInitialFetch(key, load);
   return { data: yahooInitialGet(key) || cloneYahooInitial(fresh), cached: false };
 }
 
@@ -835,6 +838,20 @@ class YahooFeed {
     clearTimeout(this.quietTimer);
     this.unsub?.();
   }
+}
+
+/**
+ * Warms exactly one normal Yahoo chart in the same RAM cache used by loadInitial().
+ * It opens no live stream and writes nothing to disk. A real load arriving meanwhile awaits
+ * the same request instead of issuing another one.
+ */
+export async function prefetchYahooChart(full, tf) {
+  const { source, ticker } = parseSymbol(full);
+  if (source !== 'YAHOO' || !tf || (await dataMode()) !== 'server') return;
+  const feed = new YahooFeed(ticker, tf);
+  const key = yahooInitialKey(feed);
+  if (yahooInitialCache.has(key)) return;
+  await yahooInitialFetch(key, () => getJson(feed.url(false)));
 }
 
 /**
