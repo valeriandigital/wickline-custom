@@ -298,9 +298,12 @@ body[data-resizing] .cell { pointer-events: none; }
 .to-latest {
   position: absolute; z-index: 5; width: 30px; height: 30px; display: grid; place-items: center;
   border-radius: 50%; background: var(--panel-2); color: var(--text-strong); border: 1px solid var(--border);
-  box-shadow: var(--shadow); opacity: 0.85; cursor: pointer;
+  box-shadow: var(--shadow); cursor: pointer;
 }
-.to-latest:hover { opacity: 1; background: var(--accent-soft); color: var(--accent-text); }
+.to-latest:hover {
+  background: var(--panel); color: var(--accent-text); border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
 .cell-tools {
   position: absolute; top: 6px; right: 74px; z-index: 5;
   display: flex; gap: 2px; padding: 2px;
