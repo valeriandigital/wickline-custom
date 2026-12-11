@@ -3,6 +3,7 @@
 // and keyboard shortcuts. Each chart is a ChartView.
 
 import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours, prefetchYahooChart } from './datafeed.js';
+import { prefetchTradingData } from './custom/trading-hud.js';
 import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
 import { INDICATORS, CATEGORIES, categoryLabel } from './indicators.js';
@@ -1610,7 +1611,15 @@ function selectListSymbol(which, full) {
     if (!next) return;
     const warm = () => {
       if (seq !== listPrefetchSeq || activeView !== v || v.state.symbol !== full || v.replay || v.tf.id !== tf.id) return;
-      prefetchYahooChart(next, tf).catch(() => {});
+      prefetchYahooChart(next, tf).then((prepared) => {
+        if (!prepared?.bars?.length || prepared.meta?.type !== 'EQUITY') return;
+        // Still useful if the user has already advanced to the prefetched symbol; the real HUD load
+        // then shares these in-flight requests rather than starting duplicates.
+        const useful = (seq === listPrefetchSeq && activeView === v && v.state.symbol === full && !v.replay && v.tf.id === tf.id)
+          || (activeView === v && v.state.symbol === next && !v.replay && v.tf.id === tf.id);
+        if (!useful) return;
+        prefetchTradingData(parseSymbol(next).ticker, prepared.bars[0]).catch(() => {});
+      }).catch(() => {});
     };
     if (typeof requestIdleCallback === 'function') requestIdleCallback(warm, { timeout: 500 });
     else setTimeout(warm, 50);

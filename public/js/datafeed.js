@@ -847,11 +847,13 @@ class YahooFeed {
  */
 export async function prefetchYahooChart(full, tf) {
   const { source, ticker } = parseSymbol(full);
-  if (source !== 'YAHOO' || !tf || (await dataMode()) !== 'server') return;
+  if (source !== 'YAHOO' || !tf || (await dataMode()) !== 'server') return null;
   const feed = new YahooFeed(ticker, tf);
   const key = yahooInitialKey(feed);
-  if (yahooInitialCache.has(key)) return;
-  await yahooInitialFetch(key, () => getJson(feed.url(false)));
+  const hit = yahooInitialGet(key);
+  if (hit) return hit;
+  const fresh = await yahooInitialFetch(key, () => getJson(feed.url(false)));
+  return yahooInitialGet(key) || cloneYahooInitial(fresh);
 }
 
 /**

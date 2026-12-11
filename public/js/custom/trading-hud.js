@@ -12,7 +12,9 @@ const CACHE_LIMIT = 200;
 const EARNINGS_LOOKAHEAD_DAYS = 120;
 const EARNINGS_MAX_RANGE_DAYS = 20 * 366;
 const snapshotCache = new Map();
+const snapshotPending = new Map();
 const earningsCache = new Map();
+const earningsPending = new Map();
 
 const dayNumber = (date) => Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
 const isoDay = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
@@ -74,17 +76,35 @@ const whenLabel = (when) => when === 'bmo' ? 'BMO' : when === 'amc' ? 'AMC' : 'T
 const whenLong = (when) => when === 'bmo' ? 'Before market open'
   : when === 'amc' ? 'After market close' : 'Time not supplied by Yahoo';
 
+function snapshotReady(symbol) {
+  const hit = snapshotCache.get(symbol);
+  return !!hit && Date.now() - hit.t < SNAPSHOT_TTL;
+}
+
 async function snapshot(symbol) {
   const hit = snapshotCache.get(symbol);
   if (hit && Date.now() - hit.t < SNAPSHOT_TTL) return hit.data;
-  const r = await fetch(apiUrl(`api/trading/snapshot?symbol=${encodeURIComponent(symbol)}`));
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-  cachePut(snapshotCache, symbol, { t: Date.now(), data });
-  return data;
+
+  let pending = snapshotPending.get(symbol);
+  if (!pending) {
+    pending = (async () => {
+      const r = await fetch(apiUrl(`api/trading/snapshot?symbol=${encodeURIComponent(symbol)}`));
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      cachePut(snapshotCache, symbol, { t: Date.now(), data });
+      return data;
+    })().finally(() => snapshotPending.delete(symbol));
+    snapshotPending.set(symbol, pending);
+  }
+  return pending;
 }
 
-async function earningsRange(symbol, fromDay, toDay) {
+function earningsReady(symbol, fromDay, toDay) {
+  const hit = earningsCache.get(symbol);
+  return !!hit && hit.from <= fromDay && hit.to >= toDay;
+}
+
+async function loadEarningsRange(symbol, fromDay, toDay) {
   let hit = earningsCache.get(symbol);
   const requests = [];
   if (!hit) {
@@ -109,6 +129,32 @@ async function earningsRange(symbol, fromDay, toDay) {
     const d = dayNumber(e.date);
     return d >= fromDay && d <= toDay;
   });
+}
+
+async function earningsRange(symbol, fromDay, toDay) {
+  const key = `${symbol}|${fromDay}|${toDay}`;
+  let pending = earningsPending.get(key);
+  if (!pending) {
+    pending = loadEarningsRange(symbol, fromDay, toDay)
+      .finally(() => earningsPending.delete(key));
+    earningsPending.set(key, pending);
+  }
+  return pending;
+}
+
+/**
+ * Warms the exact caches TradingHud.load() will read for the next stock. No DOM, primitives or
+ * subscriptions are created here; disabled HUD/earnings features stay completely idle.
+ */
+export async function prefetchTradingData(symbol, firstBar) {
+  if (!symbol || !firstBar || (!tradingSettings.tradingHud && !tradingSettings.earningsEvents)
+    || (await dataMode()) !== 'server') return;
+  const today = Math.floor(Date.now() / 86400000);
+  const { fromDay, toDay } = earningsWindow(firstBar, today);
+  await Promise.all([
+    tradingSettings.tradingHud ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
+    tradingSettings.earningsEvents ? earningsRange(symbol, fromDay, toDay).catch(() => null) : Promise.resolve(null),
+  ]);
 }
 
 export class TradingHud {
@@ -221,10 +267,14 @@ export class TradingHud {
     const today = Math.floor(Date.now() / 86400000);
     const { fromDay, toDay } = earningsWindow(first, today);
 
-    // Chart rendering is already complete. Avoid starting auxiliary Yahoo work for symbols
-    // the user only flicks through while scanning a list.
-    await new Promise((resolve) => setTimeout(resolve, AUX_LOAD_DELAY));
-    if (gen !== this.gen || symbol !== this.view.ticker) return;
+    // Cold auxiliary data waits so it never competes with chart switching. One-ahead prefetch
+    // fills these same caches; when both are ready, render the HUD/earnings immediately.
+    const ready = (!tradingSettings.tradingHud || snapshotReady(symbol))
+      && (!tradingSettings.earningsEvents || earningsReady(symbol, fromDay, toDay));
+    if (!ready) {
+      await new Promise((resolve) => setTimeout(resolve, AUX_LOAD_DELAY));
+      if (gen !== this.gen || symbol !== this.view.ticker) return;
+    }
 
     const [snap, events] = await Promise.all([
       tradingSettings.tradingHud ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
