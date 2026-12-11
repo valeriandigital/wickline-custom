@@ -444,6 +444,7 @@ export class ChartView {
       timeScale: {
         borderColor: THEMES[currentTheme].border, rightOffset: this.futureBars || 10, barSpacing: 8, timeVisible: true, secondsVisible: false,
         rightBarStaysOnScroll: true,
+        allowShiftVisibleRangeOnWhitespaceReplacement: true,
         ...(this.tzZone ? { tickMarkFormatter: (t, type) => tickText(this.meta, t, this.tzZone, this.tf?.daily, type, locale) } : {}),
       },
     });
