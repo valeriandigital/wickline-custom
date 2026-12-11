@@ -1942,8 +1942,10 @@ export class ChartView {
       if (timeframeView && !this.replay && f.loadWindow) {
         const target = timeframeView.end + (this.meta.tzOffset || 0) - 1;
         if (bars[0].time > target) {
-          const from = target - Math.max(7 * DAY, Math.max(300, Math.ceil(timeframeView.width)) * tf.sec);
-          const w = await f.loadWindow(from).catch(() => null);
+          const span = Math.max(7 * DAY, Math.max(300, Math.ceil(timeframeView.width)) * tf.sec);
+          const from = target - span;
+          const count = Math.max(300, Math.ceil(span / tf.sec));
+          const w = await f.loadWindow(from, count).catch(() => null);
           if (gen !== this.loadGen) { f.close(); return; }
           if (w?.bars.length && w.bars[0].time <= target) {
             bars = w.bars;
