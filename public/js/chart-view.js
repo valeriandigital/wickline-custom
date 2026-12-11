@@ -756,7 +756,11 @@ export class ChartView {
     });
 
     const toLatest = this.q('.to-latest');
-    toLatest.addEventListener('click', () => { this.chart.timeScale().scrollToRealTime(); toLatest.hidden = true; });
+    toLatest.addEventListener('click', () => {
+      if (this.timeframeWindow) { toLatest.hidden = true; this.load(); return; }
+      this.chart.timeScale().scrollToRealTime();
+      toLatest.hidden = true;
+    });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       this.updateToLatest(range);
       this.loadOlderAhead(range);
@@ -1542,8 +1546,40 @@ export class ChartView {
   async restoreTimeframeView(view, gen) {
     if (!view || gen !== this.loadGen || this.replay || !this.bars.length) return;
     const target = view.end + (this.meta.tzOffset || 0) - 1;
-    const from = target - Math.max(300, Math.ceil(view.width)) * this.tf.sec;
-    for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
+    const from = target - Math.max(7 * DAY, Math.max(300, Math.ceil(view.width)) * this.tf.sec);
+
+    // A lower timeframe far in the past should open a small window around that date, not download
+    // every missing month between it and today. This is the same feed primitive replay uses, but the
+    // ordinary chart keeps its own state: live updates pause until the user returns to the latest bars.
+    if (this.bars[0].time > target && this.feed?.loadWindow) {
+      const feed = this.feed;
+      const loading = this.q('.overlay.loading');
+      const loadingTimer = setTimeout(() => {
+        if (gen === this.loadGen && !this.replay) loading.hidden = false;
+      }, 180);
+      let window = null;
+      try {
+        window = await feed.loadWindow(from);
+      } catch (e) {
+        console.warn('Could not load timeframe window:', e);
+      } finally {
+        clearTimeout(loadingTimer);
+        if (gen === this.loadGen && !this.replay) loading.hidden = true;
+      }
+      if (gen !== this.loadGen || this.replay || this.feed !== feed) return;
+      if (window?.bars.length && window.bars[0].time <= target) {
+        this.timeframeWindow = true;
+        this.bars = window.bars;
+        this.renderAll(true);
+        this.tradingHud.onHistoryChanged();
+      } else if (feed.pendingAsk && !this.histDeclined) {
+        this.askHistory(feed.pendingAsk, { resume: () => this.restoreTimeframeView(view, gen) });
+        return;
+      }
+    }
+
+    // Feeds without random-access history keep the existing sequential fallback.
+    for (let k = 0; k < 15 && !this.timeframeWindow && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
       if (!(await this.loadOlder({ from }))) break;
       if (gen !== this.loadGen || this.replay) return;
     }
@@ -1888,6 +1924,7 @@ export class ChartView {
     const replayClock = this.replay?.clock ?? null;
     this.feed?.close();
     this.feed = null;
+    this.timeframeWindow = false;
     if (settings.view === this) closeSettings();
     this.q('.hist-ask').hidden = true;
     this.q('.hist-hint').hidden = true;
@@ -1946,10 +1983,10 @@ export class ChartView {
       for (const e of this.compareEntries.values()) this.loadCompare(e);
       this.hooks.onChange?.(this);
       f.subscribe({
-        bars: (b) => { if (this.feed === f) this.applyBars(b); },
-        tick: (t) => { if (this.feed === f) this.applyTick(t); },
+        bars: (b) => { if (this.feed === f && !this.timeframeWindow) this.applyBars(b); },
+        tick: (t) => { if (this.feed === f && !this.timeframeWindow) this.applyTick(t); },
         status: (s) => { if (this.feed === f) this.setStatus(s); },
-        extended: (x) => { if (this.feed === f) this.setExtended(x); },
+        extended: (x) => { if (this.feed === f && !this.timeframeWindow) this.setExtended(x); },
       });
       if (replayAsk) {
         this.askHistory(replayAsk, {
@@ -2206,7 +2243,8 @@ export class ChartView {
   /** The "go to the latest candle" button: shown while the newest candle is off the right edge (issue #7). */
   updateToLatest(range = this.chart.timeScale().getVisibleLogicalRange()) {
     const btn = this.q('.to-latest');
-    const off = !!range && this.bars.length > 0 && !this.replay && range.to < this.bars.length - 1.5;
+    const off = !!range && this.bars.length > 0 && !this.replay
+      && (this.timeframeWindow || range.to < this.bars.length - 1.5);
     if (btn.hidden !== !off) btn.hidden = !off;
     if (!off) return;
     // Just inside the corner of the price pane: left of the price scale, above the time scale.
