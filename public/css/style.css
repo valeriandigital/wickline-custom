@@ -437,10 +437,7 @@ body.popout .hide-popout { display: none; }
 .cell.indicators-collapsed .pane-legends { display: none; }
 
 .overlay { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 55%, transparent); }
-.chart-loading {
-  position: absolute; inset: 0; z-index: 5;
-  display: grid; place-items: center; pointer-events: none;
-}
+.overlay.loading { background: transparent; pointer-events: none; }
 .spinner {
   width: 34px; height: 34px; border-radius: 50%;
   border: 3px solid var(--panel-2); border-top-color: var(--accent);

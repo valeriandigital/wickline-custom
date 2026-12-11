@@ -421,7 +421,7 @@ export class ChartView {
         <button data-cell="pop" title="${t('chart.popout')}" aria-label="${t('chart.popout')}">${ICON_POP}</button>
       </div>
       <button class="to-latest" hidden title="${t('chart.toLatest')}" aria-label="${t('chart.toLatest')}">${ICON_TO_LATEST}</button>
-      <div class="chart-loading" hidden><div class="spinner"></div></div>
+      <div class="overlay loading" hidden><div class="spinner"></div></div>
       <div class="overlay error" hidden></div>`;
     host.append(this.el);
     this.chartEl = this.el.querySelector('.chart-host');
@@ -651,7 +651,7 @@ export class ChartView {
       || !this.main || !this.bars.length || d.key !== this.state.symbol || d.tool !== 'cursor'
       || d.pending || d.drag || d.measuring || d.erasing || this.shiftMeasure?.session
       || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.button != null && e.button > 0)
-      || !this.q('.chart-loading').hidden || !this.q('.overlay.error').hidden) return null;
+      || !this.q('.overlay.loading').hidden || !this.q('.overlay.error').hidden) return null;
     const pane = this.chart.panes()[0], paneEl = pane?.getHTMLElement();
     if (!paneEl) return null;
     const r = this.chartEl.getBoundingClientRect(), pr = paneEl.getBoundingClientRect();
@@ -672,7 +672,7 @@ export class ChartView {
   bindEvents() {
     this.shiftMeasure = new ShiftDragMeasure(this.chartEl, this.drawings, {
       canStart: (point) => !this.destroyed && !this.rebuilding && !this.replayPick && !this.drag
-        && this.drawings.tool === 'cursor' && !this.drawings.pending && !this.drawings.drag && this.q('.chart-loading').hidden
+        && this.drawings.tool === 'cursor' && !this.drawings.pending && !this.drawings.drag && this.q('.overlay.loading').hidden
         && (!point || !this.paperHit(point.y)),
       pointAt: (e, outside) => {
         const p = this.paneCoords(e, outside);
@@ -684,7 +684,7 @@ export class ChartView {
     this.barInspector = new BarInspector(this.chartEl, {
       canStart: () => !this.destroyed && !this.rebuilding && !this.replayPick && !this.drag && !!this.main && this.bars.length > 0
         && this.drawings.tool === 'cursor' && !this.drawings.pending && !this.drawings.drag && !this.drawings.measuring
-        && !this.drawings.erasing && !this.shiftMeasure?.session && this.q('.chart-loading').hidden,
+        && !this.drawings.erasing && !this.shiftMeasure?.session && this.q('.overlay.loading').hidden,
       // A hold on an alert line belongs to the alert (click to select, drag to move), not to the readout.
       inside: (e) => !!this.plotPoint(e) && !this.alertLineHit(e),
       show: (e) => this.inspectBarAt(e),
@@ -1879,7 +1879,7 @@ export class ChartView {
     this.shiftMeasure.cancel();
     this.barInspector?.cancel();
     const gen = ++this.loadGen;
-    const loading = this.q('.chart-loading');
+    const loading = this.q('.overlay.loading');
     loading.hidden = true;
     const loadingTimer = setTimeout(() => {
       if (gen === this.loadGen) loading.hidden = false;
