@@ -1557,6 +1557,20 @@ export class ChartView {
   async restoreTimeframeView(view, gen) {
     if (!view || gen !== this.loadGen || this.replay || !this.bars.length || this.positionTimeframeView(view)) return;
     const target = view.end + (this.meta.tzOffset || 0) - 1;
+
+    // Random-access feeds already tried the small window during load(). Never turn that miss into
+    // a download of every month up to today; if automatic downloads are off, ask only for that window.
+    if (this.feed?.loadWindow) {
+      if (this.feed.pendingAsk && !this.histDeclined) {
+        this.askHistory(this.feed.pendingAsk, {
+          resume: () => {
+            if (gen === this.loadGen && !this.replay) this.load(view);
+          },
+        });
+      }
+      return;
+    }
+
     const from = target - Math.max(7 * DAY, Math.max(300, Math.ceil(view.width)) * this.tf.sec);
     for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
       if (!(await this.loadOlder({ from }))) break;
