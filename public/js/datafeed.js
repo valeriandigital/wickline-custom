@@ -581,6 +581,95 @@ export const overnightHours = {
   set on(v) { store.set('overnight', !!v); },
 };
 
+// Hot chart data is deliberately memory-only. It avoids re-fetching and re-parsing a chart the
+// user just scanned, but it is never authoritative: a cache hit reconnects live data immediately.
+const YAHOO_INITIAL_CACHE_MAX_BARS = 500000;
+const yahooInitialCache = new Map();
+const yahooInitialPending = new Map();
+let yahooInitialCacheBars = 0;
+
+function cloneYahooInitial(data) {
+  return {
+    ...data,
+    meta: { ...(data?.meta || {}) },
+    bars: (data?.bars || []).map((b) => ({ ...b })),
+  };
+}
+
+function yahooInitialKey(feed) {
+  return `${feed.ticker}|${feed.tf.id}|${feed.ext ? 1 : 0}|${feed.night ? 1 : 0}`;
+}
+
+function trimYahooInitialCache() {
+  while (yahooInitialCacheBars > YAHOO_INITIAL_CACHE_MAX_BARS && yahooInitialCache.size) {
+    const [key, entry] = yahooInitialCache.entries().next().value;
+    yahooInitialCache.delete(key);
+    yahooInitialCacheBars -= entry.bars;
+  }
+}
+
+function yahooInitialGet(key) {
+  const entry = yahooInitialCache.get(key);
+  if (!entry) return null;
+  yahooInitialCache.delete(key);
+  yahooInitialCache.set(key, entry);
+  return cloneYahooInitial(entry.data);
+}
+
+function yahooInitialPut(key, data) {
+  const copy = cloneYahooInitial(data);
+  const bars = copy.bars.length;
+  if (bars > YAHOO_INITIAL_CACHE_MAX_BARS) return;
+
+  const old = yahooInitialCache.get(key);
+  if (old) {
+    yahooInitialCache.delete(key);
+    yahooInitialCacheBars -= old.bars;
+  }
+  yahooInitialCache.set(key, { data: copy, bars });
+  yahooInitialCacheBars += bars;
+  trimYahooInitialCache();
+}
+
+async function yahooInitialLoad(key, load) {
+  const hit = yahooInitialGet(key);
+  if (hit) return { data: hit, cached: true };
+
+  let pending = yahooInitialPending.get(key);
+  if (!pending) {
+    pending = load().then((fresh) => {
+      yahooInitialPut(key, fresh);
+      return fresh;
+    }).finally(() => yahooInitialPending.delete(key));
+    yahooInitialPending.set(key, pending);
+  }
+
+  const fresh = await pending;
+  return { data: yahooInitialGet(key) || cloneYahooInitial(fresh), cached: false };
+}
+
+function yahooInitialRefresh(key, fresh) {
+  const entry = key && yahooInitialCache.get(key);
+  const bars = fresh?.bars;
+  if (!entry || !bars?.length) return;
+
+  const first = bars[0].time;
+  let cut = entry.data.bars.findIndex((b) => b.time >= first);
+  if (cut < 0) cut = entry.data.bars.length;
+  const merged = entry.data.bars.slice(0, cut).concat(bars.map((b) => ({ ...b })));
+
+  yahooInitialCacheBars += merged.length - entry.bars;
+  entry.data = {
+    ...entry.data,
+    meta: { ...(entry.data.meta || {}), ...(fresh.meta || {}) },
+    bars: merged,
+  };
+  entry.bars = merged.length;
+  yahooInitialCache.delete(key);
+  yahooInitialCache.set(key, entry);
+  trimYahooInitialCache();
+}
+
 class YahooFeed {
   constructor(ticker, tf) {
     this.ticker = ticker;
@@ -612,7 +701,19 @@ class YahooFeed {
     // Twelve Data history (static site) is regular-session only, so extended-hours candles
     // wouldn't connect to it: show those trades as the price line instead.
     if (!this.server) this.ext = this.night = false;
-    const res = this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);
+
+    let res;
+    this.cachedInitial = false;
+    this.initialCacheKey = null;
+    if (this.server) {
+      this.initialCacheKey = yahooInitialKey(this);
+      const initial = await yahooInitialLoad(this.initialCacheKey, () => getJson(this.url(false)));
+      res = initial.data;
+      this.cachedInitial = initial.cached;
+    } else {
+      res = await tdBars(this.ticker, this.tf);
+    }
+
     this.night = this.night && res.meta?.overnight === true; // no key, not a US stock: overnight trades stay a price line
     this.lateBars = this.night; // its official overnight bars come after the live ones (chart-view applyBars)
     if (!this.server) {
@@ -707,6 +808,7 @@ class YahooFeed {
         if (this.server) {
           const res = await getJson(this.url(true));
           if (this.closed) return;
+          yahooInitialRefresh(this.initialCacheKey, res);
           if (!streaming) status('polling');
           bars(res.bars);
         } else if (streaming) {
@@ -721,7 +823,9 @@ class YahooFeed {
       if (!this.closed) this.timer = setTimeout(poll, every);
     };
     status('connecting');
-    this.timer = setTimeout(poll, every);
+    // A cached chart is only a fast seed. Refresh its official tail immediately while the live
+    // stream is already connected; a cold chart keeps the normal polling cadence.
+    this.timer = setTimeout(poll, this.cachedInitial ? 0 : every);
     quiet(8000); // market closed? say so after a few seconds without trades
   }
 

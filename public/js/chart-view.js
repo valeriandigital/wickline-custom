@@ -1878,6 +1878,11 @@ export class ChartView {
     this.shiftMeasure.cancel();
     this.barInspector?.cancel();
     const gen = ++this.loadGen;
+    const loading = this.q('.overlay.loading');
+    loading.hidden = true;
+    const loadingTimer = setTimeout(() => {
+      if (gen === this.loadGen) loading.hidden = false;
+    }, 180);
     this.pauseReplay();
     const replayClock = this.replay?.clock ?? null;
     this.feed?.close();
@@ -1888,7 +1893,6 @@ export class ChartView {
     this.historyEnd = null;
     this.histAsk = null;
     this.histDeclined = false;
-    this.q('.overlay.loading').hidden = false;
     this.showError(null);
     this.setStatus('connecting');
     this.updateTitle();
@@ -1977,7 +1981,8 @@ export class ChartView {
       this.updateTitle();
       this.hooks.onChange?.(this);
     } finally {
-      if (gen === this.loadGen) this.q('.overlay.loading').hidden = true;
+      clearTimeout(loadingTimer);
+      if (gen === this.loadGen) loading.hidden = true;
     }
   }
 
