@@ -1542,44 +1542,23 @@ export class ChartView {
     return { end, width: Math.max(1, range.to - range.from), right: range.to - i };
   }
 
-  /** Restores the same historical right edge after the new timeframe has loaded. */
+  /** Positions the new timeframe on the same real-time right edge. */
+  positionTimeframeView(view) {
+    if (!view || this.replay || !this.bars.length) return false;
+    const target = view.end + (this.meta.tzOffset || 0) - 1;
+    if (this.bars[0].time > target) return false;
+    const i = Math.max(0, this.indexAtOrBefore(target));
+    const to = i + view.right;
+    this.chart.timeScale().setVisibleLogicalRange({ from: to - view.width, to });
+    return true;
+  }
+
+  /** Restores the same historical right edge when a feed cannot jump directly to it. */
   async restoreTimeframeView(view, gen) {
-    if (!view || gen !== this.loadGen || this.replay || !this.bars.length) return;
+    if (!view || gen !== this.loadGen || this.replay || !this.bars.length || this.positionTimeframeView(view)) return;
     const target = view.end + (this.meta.tzOffset || 0) - 1;
     const from = target - Math.max(7 * DAY, Math.max(300, Math.ceil(view.width)) * this.tf.sec);
-
-    // A lower timeframe far in the past should open a small window around that date, not download
-    // every missing month between it and today. This is the same feed primitive replay uses, but the
-    // ordinary chart keeps its own state: live updates pause until the user returns to the latest bars.
-    if (this.bars[0].time > target && this.feed?.loadWindow) {
-      const feed = this.feed;
-      const loading = this.q('.overlay.loading');
-      const loadingTimer = setTimeout(() => {
-        if (gen === this.loadGen && !this.replay) loading.hidden = false;
-      }, 180);
-      let window = null;
-      try {
-        window = await feed.loadWindow(from);
-      } catch (e) {
-        console.warn('Could not load timeframe window:', e);
-      } finally {
-        clearTimeout(loadingTimer);
-        if (gen === this.loadGen && !this.replay) loading.hidden = true;
-      }
-      if (gen !== this.loadGen || this.replay || this.feed !== feed) return;
-      if (window?.bars.length && window.bars[0].time <= target) {
-        this.timeframeWindow = true;
-        this.bars = window.bars;
-        this.renderAll(true);
-        this.tradingHud.onHistoryChanged();
-      } else if (feed.pendingAsk && !this.histDeclined) {
-        this.askHistory(feed.pendingAsk, { resume: () => this.restoreTimeframeView(view, gen) });
-        return;
-      }
-    }
-
-    // Feeds without random-access history keep the existing sequential fallback.
-    for (let k = 0; k < 15 && !this.timeframeWindow && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
+    for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
       if (!(await this.loadOlder({ from }))) break;
       if (gen !== this.loadGen || this.replay) return;
     }
@@ -1588,9 +1567,7 @@ export class ChartView {
       this.askHistory(this.feed.pendingAsk, { resume: () => this.restoreTimeframeView(view, gen) });
       return;
     }
-    const i = Math.max(0, this.indexAtOrBefore(target));
-    const to = i + view.right;
-    this.chart.timeScale().setVisibleLogicalRange({ from: to - view.width, to });
+    this.positionTimeframeView(view);
   }
 
   /** Any timeframe: '45m', '4h', or typed forms such as '45', '240', 'D' (see timeframes.js). */
@@ -1599,7 +1576,7 @@ export class ChartView {
     if (!id || id === this.state.tf) return;
     const view = this.replay ? null : this.timeframeView();
     this.state.tf = id;
-    const loaded = this.load();
+    const loaded = this.load(view);
     const gen = this.loadGen;
     if (view) loaded.then(() => this.restoreTimeframeView(view, gen));
     this.hooks.onTimeframe?.(this, id);
@@ -1908,7 +1885,7 @@ export class ChartView {
     this.hooks.onStatus?.(this);
   }
 
-  async load() {
+  async load(timeframeView = null) {
     this.hoveredAlertId = null;
     this.tradingHud.prepare();
     this.priceAxisActions?.close();
@@ -1945,6 +1922,22 @@ export class ChartView {
       this.meta = { tzOffset: 0, ...res.meta };
       let bars = res.bars;
       let windowMore = null;
+
+      // A normal timeframe switch can jump straight to a small historical window before anything
+      // is drawn. Replay has its own path below and never enters this branch.
+      if (timeframeView && !this.replay && f.loadWindow) {
+        const target = timeframeView.end + (this.meta.tzOffset || 0) - 1;
+        if (bars[0].time > target) {
+          const from = target - Math.max(7 * DAY, Math.max(300, Math.ceil(timeframeView.width)) * tf.sec);
+          const w = await f.loadWindow(from).catch(() => null);
+          if (gen !== this.loadGen) { f.close(); return; }
+          if (w?.bars.length && w.bars[0].time <= target) {
+            bars = w.bars;
+            this.timeframeWindow = true;
+          }
+        }
+      }
+
       if (this.replay && f.loadWindow && bars[0].time - (this.meta.tzOffset || 0) > this.replay.clock) {
         // Replaying far back (another timeframe): a window of downloaded history around that moment.
         const w = await f.loadWindow(this.replay.clock + (this.meta.tzOffset || 0) - 300 * tf.sec).catch(() => null);
@@ -1976,6 +1969,7 @@ export class ChartView {
       if (this.state.chartType === 'columns') this.main.applyOptions({ base: this.columnsBase() });
       this.drawings.setContext(this.state.symbol, tf.sec);
       this.renderAll(true);
+      if (timeframeView && !this.replay) this.positionTimeframeView(timeframeView);
       this.updateTitle();
       this.tradingHud.load();
       this.applyAlertLines();
