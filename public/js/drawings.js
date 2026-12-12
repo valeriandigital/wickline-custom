@@ -224,6 +224,7 @@ export class DrawingLayer {
 
   // --- context ----------------------------------------------------------------
   setContext(symbolKey, tfSec) {
+    if (this.key === symbolKey && this.tfSec === tfSec) return;
     this.clearMeasurement();
     this.key = symbolKey;
     this.tfSec = tfSec;

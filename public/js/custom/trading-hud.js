@@ -312,7 +312,7 @@ export class TradingHud {
 
   liveLod() {
     const p = this.view.lastBar?.close ?? this.snapshot?.price;
-    let low = this.snapshot?.dayLow;
+    let low = this.view.replay ? null : this.snapshot?.dayLow;
     if (this.view.lastBar && this.view.tf.sec <= DAY) {
       const today = barDay(this.view.lastBar);
       let chartLow = Infinity;
@@ -339,9 +339,10 @@ export class TradingHud {
 
   upcoming() {
     if (!tradingSettings.earningsEvents) return null;
-    const today = dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
+    const today = this.view.replay && this.view.lastBar
+      ? barDay(this.view.lastBar) : dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
     const calendar = this.events.find((e) => dayNumber(e.date) >= today) || null;
-    const quote = this.snapshotEarning();
+    const quote = this.view.replay ? null : this.snapshotEarning();
     if (quote && dayNumber(quote.date) >= today) {
       if (calendar?.date === quote.date) {
         return {
@@ -362,7 +363,7 @@ export class TradingHud {
       return;
     }
     this.el.hidden = false;
-    const s = this.snapshot || {};
+    const s = this.view.replay ? {} : (this.snapshot || {});
     const adrText = Number.isFinite(s.adr) ? `${s.adr.toFixed(1)}%` : '—';
     const lod = this.liveLod();
     const parts = [
@@ -372,7 +373,8 @@ export class TradingHud {
     ];
     this.nextEarning = this.upcoming();
     if (this.nextEarning) {
-      const today = dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
+      const today = this.view.replay && this.view.lastBar
+        ? barDay(this.view.lastBar) : dayNumber(dateInZone(new Date(), this.view.meta?.exchangeTz));
       const d = dayNumber(this.nextEarning.date), delta = d - today;
       const date = delta === 0 ? 'today' : delta === 1 ? 'tomorrow'
         : new Date(`${this.nextEarning.date}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
