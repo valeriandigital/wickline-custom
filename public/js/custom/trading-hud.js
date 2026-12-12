@@ -264,12 +264,13 @@ export class TradingHud {
     const symbol = this.view.ticker;
     const first = this.view.bars[0], last = this.view.lastBar;
     if (!first || !last) return;
+    const replay = !!this.view.replay;
     const today = Math.floor(Date.now() / 86400000);
     const { fromDay, toDay } = earningsWindow(first, today);
 
     // Cold auxiliary data waits so it never competes with chart switching. One-ahead prefetch
     // fills these same caches; when both are ready, render the HUD/earnings immediately.
-    const ready = (!tradingSettings.tradingHud || snapshotReady(symbol))
+    const ready = (!tradingSettings.tradingHud || replay || snapshotReady(symbol))
       && (!tradingSettings.earningsEvents || earningsReady(symbol, fromDay, toDay));
     if (!ready) {
       await new Promise((resolve) => setTimeout(resolve, AUX_LOAD_DELAY));
@@ -277,7 +278,7 @@ export class TradingHud {
     }
 
     const [snap, events] = await Promise.all([
-      tradingSettings.tradingHud ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
+      tradingSettings.tradingHud && !replay ? snapshot(symbol).catch(() => null) : Promise.resolve(null),
       tradingSettings.earningsEvents ? earningsRange(symbol, fromDay, toDay).catch(() => []) : Promise.resolve([]),
     ]);
     if (gen !== this.gen || symbol !== this.view.ticker) return;
