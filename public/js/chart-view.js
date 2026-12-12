@@ -36,8 +36,15 @@ import { tradingSettings as customTradingSettings } from './custom/trading-setti
 import { SessionOpenLines } from './custom/session-open-lines.js';
 import { TradingHud } from './custom/trading-hud.js';
 import { futureTimes } from './future-times.js';
+import { clampPosition } from './favorite-tools.js';
 
 const DAY = 86400;
+const REPLAY_POSITION_KEY = 'replayBarPosition';
+
+function cleanReplayPosition(value) {
+  return value && Number.isFinite(value.x) && Number.isFinite(value.y)
+    ? { x: Math.max(0, value.x), y: Math.max(0, value.y) } : null;
+}
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
 const SCRIPT_MIN_MS = 250;   // user scripts re-run at most ~4 times per second per chart
 const COMPARE_COLORS = ['#FF9800', '#E040FB', '#00BCD4', '#FFEB3B', '#4CAF50', '#F06292'];
@@ -409,6 +416,7 @@ export class ChartView {
       </div>
       <div class="hist-loading" hidden>${t('hist.loadingOlder')}</div>
       <div class="replay-bar" hidden>
+        <button type="button" class="rp-grip" title="${t('draw.favorites.move')}" aria-label="${t('draw.favorites.move')}"><svg viewBox="0 0 12 24" width="12" height="24" aria-hidden="true" fill="currentColor"><circle cx="4" cy="7" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="8" cy="12" r="1"/><circle cx="4" cy="17" r="1"/><circle cx="8" cy="17" r="1"/></svg></button>
         <button data-rp="pick" title="${t('chart.replay.pickAgain')}" aria-label="${t('chart.replay.pickAgain')}">${ICON_CUT}</button>
         <button data-rp="play" title="${t('chart.replay.playTitle')}" aria-label="${t('chart.replay.playAria')}">${ICON_PLAY}</button>
         <button data-rp="step" title="${t('chart.replay.stepTitle')}" aria-label="${t('chart.replay.stepAria')}">${ICON_STEP}</button>
@@ -472,6 +480,10 @@ export class ChartView {
     this.destroyed = false;
     this.replay = null;          // { all, idx, clock, playing, speed, timer } while replaying
     this.replayPick = false;     // choosing the replay's first candle
+    this.replayBarPosition = cleanReplayPosition(store.get(REPLAY_POSITION_KEY, null));
+    this.replayBarShownPosition = null;
+    this.replayBarDrag = null;
+    this.replayBarOnBlur = null;
     this.paperLines = new Map(); // id -> { spec, line } (paper-trading positions, stops, orders)
     this.paperFills = [];
     this.paperMarkers = null;
@@ -567,6 +579,72 @@ export class ChartView {
 
   /** Converts a chart time to real UTC seconds (charts show exchange or local time). */
   utcAt(time) { return time - (this.meta.tzOffset || 0); }
+
+  /** Default only until the user drags the replay bar; afterwards the saved position wins. */
+  defaultReplayBarPosition(bar) {
+    const paneEl = this.chart.panes()[0]?.getHTMLElement();
+    const cell = this.el.getBoundingClientRect();
+    const pane = paneEl?.getBoundingClientRect();
+    const paneBottom = pane ? pane.bottom - cell.top : this.el.clientHeight;
+    return { x: (this.el.clientWidth - bar.width) / 2, y: paneBottom - bar.height - 56 };
+  }
+
+  /** Same clamping model as FavoriteToolsBar: stay visible without changing the saved position on resize. */
+  placeReplayBar() {
+    const bar = this.q('.replay-bar');
+    if (!bar || bar.hidden) return;
+    const rect = bar.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const position = this.replayBarDrag?.position || this.replayBarPosition || this.defaultReplayBarPosition(rect);
+    this.replayBarShownPosition = clampPosition(position,
+      { width: this.el.clientWidth, height: this.el.clientHeight }, rect);
+    bar.style.left = `${this.replayBarShownPosition.x}px`;
+    bar.style.top = `${this.replayBarShownPosition.y}px`;
+  }
+
+  bindReplayBarDrag(grip) {
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.replayBarDrag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.placeReplayBar();
+      const start = this.replayBarShownPosition;
+      if (!start) return;
+      this.replayBarDrag = {
+        id: e.pointerId, x: e.clientX, y: e.clientY,
+        start: { ...start }, position: { ...start }, grip,
+      };
+      grip.setPointerCapture(e.pointerId);
+      this.q('.replay-bar').classList.add('dragging');
+    });
+    grip.addEventListener('pointermove', (e) => {
+      const drag = this.replayBarDrag;
+      if (!drag || drag.id !== e.pointerId) return;
+      e.preventDefault();
+      drag.position = { x: drag.start.x + e.clientX - drag.x, y: drag.start.y + e.clientY - drag.y };
+      this.placeReplayBar();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      grip.addEventListener(type, (e) => {
+        if (this.replayBarDrag?.id === e.pointerId) this.endReplayBarDrag();
+      });
+    }
+    grip.addEventListener('click', (e) => e.stopPropagation());
+    this.replayBarOnBlur = () => this.endReplayBarDrag();
+    window.addEventListener('blur', this.replayBarOnBlur);
+  }
+
+  endReplayBarDrag() {
+    const drag = this.replayBarDrag;
+    if (!drag) return;
+    this.replayBarDrag = null;
+    this.q('.replay-bar')?.classList.remove('dragging');
+    if (this.replayBarShownPosition) {
+      this.replayBarPosition = { ...this.replayBarShownPosition };
+      store.set(REPLAY_POSITION_KEY, this.replayBarPosition);
+    }
+    if (drag.grip.hasPointerCapture(drag.id)) drag.grip.releasePointerCapture(drag.id);
+  }
 
   /** (x, y) of a mouse event relative to the price pane, or null when outside its plot area. */
   paneCoords(e, allowOutside = false) {
@@ -770,6 +848,7 @@ export class ChartView {
 
     const rpBar = this.q('.replay-bar');
     const banner = this.q('.rp-banner');
+    this.bindReplayBarDrag(rpBar.querySelector('.rp-grip'));
     const onReplayClick = (e) => {
       const act = e.target.closest('[data-rp]')?.dataset.rp;
       if (act === 'play') this.toggleReplayPlay();
@@ -798,9 +877,15 @@ export class ChartView {
     });
     this.q('.qt-qty').addEventListener('change', (e) => this.hooks.onQuickQty?.(this, Number(e.target.value)));
 
-    this.resizeObserver = new ResizeObserver(() => this.positionPaneLegends());
+    this.resizeObserver = new ResizeObserver(() => {
+      this.positionPaneLegends();
+      this.placeReplayBar();
+    });
     this.resizeObserver.observe(this.chartEl);
-    this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => this.positionPaneLegends()));
+    this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => {
+      this.positionPaneLegends();
+      this.placeReplayBar();
+    }));
 
     const onLegendClick = (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -1790,6 +1875,8 @@ export class ChartView {
     this.shiftMeasure.destroy();
     this.barInspector?.destroy();
     this.tradingHud.destroy();
+    this.endReplayBarDrag();
+    if (this.replayBarOnBlur) window.removeEventListener('blur', this.replayBarOnBlur);
     this.destroyed = true;
     clearInterval(this.replay?.timer);
     VIEWS.delete(this);
@@ -2407,6 +2494,7 @@ export class ChartView {
     this.barInspector?.cancel();
     if (!this.bars.length || !this.feed) return false;
     this.pauseReplay();
+    this.endReplayBarDrag();
     if (this.replay) { this.bars = this.replay.all.slice(); this.renderAll(false, true); }
     this.replayPick = true;
     this.q('.rp-banner').hidden = false;
@@ -2428,6 +2516,7 @@ export class ChartView {
       this.bars = this.replay.all.slice(0, this.replay.idx + 1);
       this.renderAll(false, true);
       this.q('.replay-bar').hidden = false;
+      this.placeReplayBar();
     }
     this.hooks.onReplay?.(this, 'cancel');
     return true;
@@ -2621,6 +2710,7 @@ export class ChartView {
       ? `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}${this.tf.daily ? '' : ` ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`}`
       : '';
     bar.querySelector('[data-rp="step"]').disabled = r.idx >= r.all.length - 1 && !r.more;
+    this.placeReplayBar();
   }
 
   /** Leaves the replay and reloads the live chart. */
@@ -2634,6 +2724,7 @@ export class ChartView {
   endReplay(notice) {
     clearInterval(this.replay?.timer);
     this.replay = null;
+    this.endReplayBarDrag();
     this.q('.replay-bar').hidden = true;
     this.setStatus(this.feedStatus || 'connecting');
     this.hooks.onReplay?.(this, 'stop', notice);

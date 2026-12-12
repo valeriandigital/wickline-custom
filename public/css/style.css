@@ -1232,12 +1232,16 @@ body.popout .hide-popout { display: none; }
 
 /* ---------------- Bar replay ---------------- */
 .replay-bar {
-  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 6;
+  position: absolute; left: 0; top: 0; z-index: 9;
   display: flex; align-items: center; gap: 2px; padding: 4px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
+  user-select: none;
 }
 .replay-bar > button { height: 30px; min-width: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--text); }
 .replay-bar > button:hover:not(:disabled) { color: var(--text-strong); background: var(--panel-2); }
+.replay-bar > .rp-grip { width: 18px; min-width: 18px; padding: 0; color: var(--muted); cursor: grab; touch-action: none; }
+.replay-bar > .rp-grip:hover:not(:disabled) { color: var(--text-strong); background: transparent; }
+.replay-bar.dragging, .replay-bar.dragging .rp-grip { cursor: grabbing; }
 .replay-bar > button:disabled { opacity: 0.4; cursor: default; }
 .replay-bar > button.on { color: var(--accent-text); background: var(--accent-soft); }
 .replay-bar select { height: 30px; padding: 0 6px; background: transparent; color: var(--text); border: 0; border-radius: 6px; font: inherit; font-size: 12.5px; cursor: pointer; }
