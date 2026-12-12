@@ -1125,7 +1125,10 @@ export class ChartView {
       price: level, color: def.levelColors?.[k] || THEMES[currentTheme].level,
       lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false,
     }));
-    if (!def.overlay) first.getPane().setStretchFactor(0.3);
+    if (!def.overlay) {
+      first.priceScale().applyOptions({ mode: LWC.PriceScaleMode.Normal });
+      first.getPane().setStretchFactor(0.3);
+    }
     entry.fillPrims = (def.fills || []).map((f) => {
       const prim = new BandFill(() => this.fillArrays(entry, f), f);
       first.attachPrimitive(prim);
