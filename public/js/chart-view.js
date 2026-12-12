@@ -2266,6 +2266,7 @@ export class ChartView {
     if (this.state.chartType === 'heikin') this.ha = heikinAshi(this.bars);
     if (resetView || newBars) this.dataGen = (this.dataGen || 0) + 1; // other bars altogether (symbol, timeframe, a replay's window)
     if (resetView || newBars) this.clearFuture(); // the old bars' future must not sit among the new bars
+    this.renderedTfSec = this.tf.sec;
     this.main.setData(this.bars.map((_, i) => this.mainPoint(i)));
     for (const entry of this.live.values()) {
       // A script's lines hold the old bars until its worker answers. Cleared now, or their times stay on
