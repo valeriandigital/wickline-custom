@@ -87,6 +87,16 @@ ok('Shift applies to ray, extended line and arrow, not to a rectangle', () => {
   assert.notEqual(r.p2.price, r.p1.price);
 });
 
+ok('a ray whose anchors are far offscreen still reaches the visible pane', () => {
+  const l = makeLayer();
+  const d = { id: 'far-ray', type: 'ray', p1: { time: -1000000, price: 70 }, p2: { time: -900000, price: 70 }, color: '#4FA3F7' };
+  l.items = [d];
+  assert.equal(l.hitTest(400, 300), d.id);
+  const r = recorder();
+  l._drawItem(r.ctx, d, { width: 800, height: 600 }, false);
+  assert.ok(r.calls.some((c) => c[0] === 'lineTo' && c[1] >= 800), 'ray reaches across the pane');
+});
+
 ok('a channel flattens its first side; the width click stays free', () => {
   const l = makeLayer();
   l.setTool('channel');

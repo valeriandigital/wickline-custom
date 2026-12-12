@@ -106,13 +106,13 @@ function distToSegment(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
-/** Extends the segment p1→p2 far past p2 (and past p1 when both is true); the canvas clips it. */
-function extend(x1, y1, x2, y2, both) {
-  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-  const k = 5000 / len;
-  const ex = [x2 + (x2 - x1) * k, y2 + (y2 - y1) * k];
-  const sx = both ? [x1 - (x2 - x1) * k, y1 - (y2 - y1) * k] : [x1, y1];
-  return [sx[0], sx[1], ex[0], ex[1]];
+/** Extends the segment p1→p2 through the visible pane (and past p1 when both is true). */
+function extend(x1, y1, x2, y2, both, width, height) {
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+  const reach = Math.hypot(width, height);
+  const end = (Math.hypot(x2, y2) + reach) / len;
+  const start = (Math.hypot(x1, y1) + reach) / len;
+  return [both ? x1 - dx * start : x1, both ? y1 - dy * start : y1, x2 + dx * end, y2 + dy * end];
 }
 
 const DRAG_PX = 3; // a press that moves less than this is a click (select), not a drag
@@ -891,7 +891,7 @@ export class DrawingLayer {
         return x1 == null || x2 == null || y2 == null ? null : distToSegment(x, y, x1, y1, x2, y2);
       case 'ray': case 'extended': {
         if (x1 == null || x2 == null || y2 == null) return null;
-        const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended');
+        const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended', Math.max(this.chart.timeScale().width(), x), y);
         return distToSegment(x, y, a, b, c, e);
       }
       case 'rect': case 'measure':
@@ -1231,7 +1231,7 @@ export class DrawingLayer {
 
     switch (d.type) {
       case 'trend': line(x1, y1, x2, y2); break;
-      case 'ray': case 'extended': { const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended'); line(a, b, c, e); break; }
+      case 'ray': case 'extended': { const [a, b, c, e] = extend(x1, y1, x2, y2, d.type === 'extended', size.width, size.height); line(a, b, c, e); break; }
       case 'arrow': {
         line(x1, y1, x2, y2);
         const ang = Math.atan2(y2 - y1, x2 - x1), s = 12;
