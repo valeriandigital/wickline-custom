@@ -396,6 +396,28 @@ ok('symbol, series or interaction-mode replacement invalidates the gesture', () 
   }
 });
 
+ok('right-drag re-anchors if a same-symbol timeframe refresh clears the temporary measurement', () => {
+  const g = gesture();
+  g.fire(g.host, 'pointerdown', { button: 2, buttons: 2, shiftKey: false });
+  g.fire(g.win, 'pointermove', { button: 2, buttons: 2, shiftKey: false, clientX: 260, clientY: 430 });
+  assert.equal(g.c.session?.mode, 'right');
+  assert.equal(g.l.measuring, true);
+
+  // ChartView.load() updates the drawing context when the new timeframe arrives.
+  // That intentionally clears the ephemeral readout, but the held right-drag must continue.
+  g.l.setContext('MEASURE-TEST', 300);
+  assert.equal(g.l.measuring, false);
+  g.fire(g.win, 'pointermove', { button: 2, buttons: 2, shiftKey: false, clientX: 420, clientY: 400 });
+  assert.equal(g.c.session?.mode, 'right');
+  assert.equal(g.l.measuring, true);
+
+  g.fire(g.win, 'pointerup', { button: 2, buttons: 0, shiftKey: false, clientX: 420, clientY: 400 });
+  assert.equal(g.c.session, null);
+  assert.equal(g.l.measuring, false);
+  assert.ok(g.l.measurement);
+  g.c.destroy();
+});
+
 ok('destroy removes gesture listeners, and capture failure is cleaned up', () => {
   const g = gesture();
   g.c.destroy();

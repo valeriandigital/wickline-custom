@@ -142,7 +142,12 @@ export class ShiftDragMeasure {
   move(e) {
     const s = this.session;
     if (!s) return false;
-    if (this.layer.key !== s.key || this.layer.series !== s.series || !this.layer.measuring || !this.canStart()) { this.cancel(); return false; }
+    if (this.layer.key !== s.key || this.layer.series !== s.series || !this.canStart()) { this.cancel(); return false; }
+    if (!this.layer.measuring) {
+      if (s.mode !== 'right') { this.cancel(); return false; }
+      const start = this.pointAt({ clientX: s.startX, clientY: s.startY }, true);
+      if (!start || !this.layer.beginMeasurement(start.x, start.y)) { this.cancel(); return false; }
+    }
     const p = this.pointAt(e, true);
     if (!p) { this.cancel(); return false; }
     if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) >= 3) s.moved = true;

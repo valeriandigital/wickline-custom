@@ -331,10 +331,14 @@ export class Screener {
 
   onKey(e) {
     if (!e.target.closest('.sc-table-wrap') || !this.shown.length) return;
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const space = e.code === 'Space' && !e.altKey && !e.metaKey && (!e.ctrlKey || !e.shiftKey);
+    const arrow = (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+      && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    if (!space && !arrow) return;
     e.preventDefault();
     e.stopPropagation();
-    const next = Math.max(0, Math.min(this.shown.length - 1, this.selected + (e.key === 'ArrowDown' ? 1 : -1)));
+    const delta = space ? ((e.ctrlKey || e.shiftKey) ? -1 : 1) : (e.key === 'ArrowDown' ? 1 : -1);
+    const next = Math.max(0, Math.min(this.shown.length - 1, this.selected + delta));
     this.pick(next);
   }
 
